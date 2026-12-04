@@ -1427,14 +1427,17 @@
             const big = d == null ? '—' : d === 0 ? '今天' : d;
             const small = d == null ? '還沒紀錄' : d === 0 ? `已${ACT[a]}` :
             st === 'due' ? (p.loc === 'succ' && a === 'water' ? '該檢查' : DUE_WORD[a]) : st === 'late' ? `太久沒${ACT[a]}` : `天前${ACT[a]}`;
-            const parts = p.name === KIND[p.kind] ? [] : [KIND[p.kind]];
+            const parts = p.name === KIND[p.kind] || p.loc === 'succ' ? [] : [KIND[p.kind]];
             if (iv)
                 parts.push((isAuto(p) ? '自動：' : '') + every(iv));
             let meta = parts.join('，');
             if (p.kind === 'soil') {
                 const c = last(p.id, 'check'),
                     w = last(p.id, 'water');
-                if (c != null && (w == null || c > w))
+                const wl = p.loc === 'succ' ? lastWeigh(p) : null;
+                if (wl)
+                    meta += `${meta ? '，' : ''}${rel(wl.ts)}秤 ${wl.g}g${pctText(p, wl.g)}`;
+                else if (c != null && (w == null || c > w))
                     meta += `，${rel(c)}檢查過`;
             }
             const f = last(p.id, 'fert');
@@ -1448,7 +1451,8 @@
                 </button>
                 <div class="btns">
                   <button type="button" class="quick" data-log="${p.id}" data-act="${a}">${ACT[a]}</button>
-                  ${p.kind === 'soil' ? `<button type="button" class="quick fert" data-log="${p.id}" data-act="check">檢查</button>`
+                  ${p.loc === 'succ' && p.kind === 'soil' ? `<button type="button" class="quick fert" data-weigh-open="${p.id}">秤重</button>`
+                  : p.kind === 'soil' ? `<button type="button" class="quick fert" data-log="${p.id}" data-act="check">檢查</button>`
                   : `<button type="button" class="quick fert" data-log="${p.id}" data-act="fert">施肥</button>`}
                 </div>
               </div>`;
@@ -1541,6 +1545,51 @@
             };
         }
 
+        const WEIGH_RE = /秤重 ([\d.]+)g/;
+        function lastWeigh(p) {
+            const w = last(p.id, 'water');
+            let m = null;
+            for (const l of S.logs)
+                if (l.pid === p.id && l.act === 'check' && WEIGH_RE.test(l.memo || '') && (w == null || l.ts > w) && (!m || l.ts > m.ts))
+                    m = l;
+            return m ? {
+                ts: m.ts,
+                g: +WEIGH_RE.exec(m.memo)[1]
+            } : null;
+        }
+        function pctText(p, g) {
+            const pct = weighInfo(p, g).pct;
+            return pct != null && pct >= 0 && pct <= 100 ? `，含水 ${pct}%` : '';
+        }
+        function weighSheet(pid, from) {
+            const p = plantById(pid);
+            if (!p)
+                return closeSheet();
+            sheet = {
+                mode: 'weigh',
+                pid,
+                from
+            };
+            const dry = wnum(p.dry),
+                wet = wnum(p.wet);
+            openSheet(`
+                <div class="sh-head"><div><h3>${esc(p.name)} 秤重</h3>
+                  <div class="meta">乾重 ${dry != null ? dry + 'g' : '未秤'}，濕重 ${wet != null ? wet + 'g' : '未秤'}</div></div></div>
+                <div class="form">
+                  <input type="number" inputmode="decimal" step="0.1" min="0" id="wNow" placeholder="現在重量（g）" aria-label="現在重量（克）">
+                </div>
+                <p class="meta" id="wNowOut">${weighInfo(p, null).text}</p>
+                <div class="form-actions">
+                  <button type="button" class="btn" data-weigh="check">還不用澆・記檢查</button>
+                  <button type="button" class="btn primary" data-weigh="water">要澆了・記澆水</button>
+                </div>
+                <button type="button" class="btn danger block" data-weigh-cancel>取消</button>
+              `);
+            try {
+                $('#wNow').focus();
+            } catch (e) {}
+        }
+
         /* ---------- 底部面板 ---------- */
         let sheet = {
             mode: null,
@@ -1603,12 +1652,11 @@
                 ${p.loc === 'succ' ? `
                 <h4>乾重／濕重</h4>
                 ${wgridHTML(p)}
-                <h4>現在秤一下</h4>
-                <div class="weigh">
-                  <input type="number" inputmode="decimal" step="0.1" min="0" id="wNow" placeholder="現在重量（g）" aria-label="現在重量（克）">
-                  <button type="button" class="btn" data-weigh>記成檢查</button>
-                </div>
-                <p class="meta" id="wNowOut">${weighInfo(p, null).text}</p>` : ''}
+                ${(() => {
+                    const wl = lastWeigh(p);
+                    return wl ? `<p class="meta">澆水後最近一次：${rel(wl.ts)}秤 ${wl.g}g${pctText(p, wl.g)}</p>` : '';
+                })()}
+                <button type="button" class="btn block" data-weigh-open="${p.id}" data-from="plant">秤重</button>` : ''}
                 <h4>現在記一筆</h4>
                 <div class="acts">${acts.map(a => `<button type="button" class="act${a === primary(p) ? ' primary' : ''}" data-sheet-log="${a}">${ACT[a]}</button>`).join('')}</div>
                 <h4>忘了記？補登</h4>
@@ -1754,6 +1802,7 @@
                 <p class="meta">顏色：藍色是今天已經澆過；綠色還不用管；黃色是到天數了，去戳竹籤看看（多肉是去秤重）；紅色是過了該看的日子又拖了半個間隔，都沒澆也沒檢查。</p>
                 <p class="meta">戳了土還濕（多肉是秤了還比乾重重）就按「檢查」，會延後間隔的三分之一再提醒（至少 1 天，例如 5 天的植物延 2 天）。之後真的澆水，實際間隔會算進自動天數。</p>
                 <p class="meta">目前共 ${S.plants.length} 項植物、${S.logs.length} 筆紀錄。</p>
+                <p class="meta">目前網址：${esc(location.origin + location.pathname)}</p>
               `);
         }
 
@@ -1899,14 +1948,27 @@
                 connect(t);
             else if ('disconnect' in d)
                 disconnect();
-            else if ('weigh' in d) {
-                const p = plantById(sheet.pid),
+            else if (d.weighOpen)
+                weighSheet(d.weighOpen, d.from || null);
+            else if ('weighCancel' in d)
+                sheet.from === 'plant' ? plantSheet(sheet.pid) : closeSheet();
+            else if (d.weigh) {
+                const pid = sheet.pid,
+                    from = sheet.from,
+                    p = plantById(pid),
                     now = parseFloat($('#wNow').value);
+                if (!p)
+                    return closeSheet();
                 if (!(now > 0))
                     return toast('先輸入現在的重量');
+                if (document.activeElement && document.activeElement.blur)
+                    document.activeElement.blur();
                 const w = Math.round(now * 10) / 10,
-                    info = weighInfo(p, w);
-                logWithUndo(sheet.pid, 'check', Date.now(), `秤重 ${w}g${info.pct != null && info.pct >= 0 && info.pct <= 100 ? `（含水約 ${info.pct}%）` : ''}`);
+                    info = weighInfo(p, w),
+                    pc = info.pct != null && info.pct >= 0 && info.pct <= 100 ? `（含水約 ${info.pct}%）` : '';
+                // 先把面板切回去，再記錄，復原提示才不會被蓋掉
+                from === 'plant' ? (sheet = { mode: 'plant', pid }) : closeSheet();
+                logWithUndo(pid, d.weigh === 'water' ? 'water' : 'check', Date.now(), `${d.weigh === 'water' ? '澆前' : '秤重'} ${w}g${pc}`);
             }
             else if ('syncNow' in d || t.id === 'syncStat') {
                 if (sync.error)
