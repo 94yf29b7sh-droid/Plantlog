@@ -189,8 +189,97 @@
         min-height: 72px
     }
 
-    .row + .row {
+    .rows > * + * {
         border-top: 1px solid var(--line)
+    }
+
+    /* 多肉：乾重／濕重格子 */
+    .wgrid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        padding: 0 12px 12px 18px
+    }
+
+    .sheet .wgrid {
+        padding: 0
+    }
+
+    .wcell {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 6px 10px 5px;
+        margin: 0;
+        cursor: text
+    }
+
+    .sheet .wcell {
+        background: var(--surface)
+    }
+
+    .wlab {
+        display: flex;
+        justify-content: space-between;
+        gap: 6px;
+        font-size: 12px;
+        color: var(--muted)
+    }
+
+    .wbox {
+        display: flex;
+        align-items: baseline;
+        gap: 4px
+    }
+
+    .wcell input {
+        border: 0;
+        background: transparent;
+        padding: 0;
+        border-radius: 0;
+        min-width: 0;
+        font-family: var(--num);
+        font-size: 20px;
+        font-weight: 600;
+        color: var(--ink)
+    }
+
+    .wcell input::placeholder {
+        color: var(--muted);
+        font-weight: 400;
+        font-size: 16px
+    }
+
+    .unit {
+        color: var(--muted);
+        font-size: 14px
+    }
+
+    .seg .badge {
+        display: inline-block;
+        min-width: 18px;
+        margin-left: 5px;
+        padding: 0 5px;
+        border-radius: 9px;
+        background: var(--soon);
+        color: #fff;
+        font-size: 12px;
+        font-weight: 700;
+        line-height: 18px;
+        vertical-align: 1px
+    }
+
+    .seg .badge.late {
+        background: var(--late)
+    }
+
+    .weigh {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 8px
     }
 
     .s-ok {
@@ -767,9 +856,9 @@
         <h1 id="summary"></h1>
         <div class="bar">
             <div class="seg" id="seg">
-                <button type="button" data-filter="all">全部</button>
                 <button type="button" data-filter="in">室內</button>
                 <button type="button" data-filter="out">室外</button>
+                <button type="button" data-filter="succ">多肉</button>
             </div>
             <button type="button" class="icon-btn" id="settingsBtn" aria-label="設定與備份">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
@@ -808,7 +897,8 @@
         };
         const LOC = {
             in: '室內',
-            out: '室外'
+            out: '室外',
+            succ: '多肉'
         };
         const SEED = [
         ['in', '龜背芋', 1, 'soil', 7], ['in', '黃金葛', 3, 'water', 10], ['in', '粗肋草', 1, 'soil', 7],
@@ -861,7 +951,7 @@
         };
         function seed() {
             return {
-                version: 4,
+                version: 5,
                 plants: SEED.map(([loc, name, qty, kind, interval]) => ({
                     id: uid(),
                     name,
@@ -885,7 +975,7 @@
         // 舊資料升級：只補新東西，使用者改過的名稱、天數和紀錄都不動
         function migrate(st) {
             const v = st.version || 1;
-            if (v >= 4)
+            if (v >= 5)
                 return false;
             if (v < 2) {
                 // v2：補上肥料、空氣鳳梨改成每天噴水
@@ -930,15 +1020,18 @@
                 if (p.auto == null)
                     p.auto = defaultAuto(p.kind);
             }
-            st.version = 4;
+            // v5：新增多肉分頁（loc: 'succ'）和乾重／濕重欄位，不用搬資料
+            st.version = 5;
             return true;
         }
         if (migrate(S))
             Store.save(S);
-        let filter = 'all';
+        let filter = 'in';
         try {
-            filter = localStorage.getItem(FILTER_KEY) || 'all';
+            filter = localStorage.getItem(FILTER_KEY) || 'in';
         } catch (e) {}
+        if (!LOC[filter])
+            filter = 'in';
         /* ---------- 同步（Google 試算表） ---------- */
         const CFG_KEY = 'plantlog.sync',
             QUEUE_KEY = 'plantlog.queue';
@@ -1029,6 +1122,13 @@
                 throw new Error(data.error === 'token' ? '密碼不對' : data.error || '試算表發生錯誤');
             return data;
         }
+        // 舊版 Apps Script 不認得「多肉」和重量欄位，同步後會被改回室內、重量消失
+        function checkServer(data) {
+            const old = !(data.schema >= 5);
+            if (old && !sync.oldServer)
+                toast('試算表的 Apps Script 還是舊版，多肉分頁和乾濕重不會存進試算表');
+            sync.oldServer = old;
+        }
         async function runSync() {
             if (!cfg)
                 return;
@@ -1046,6 +1146,7 @@
                 });
                 queue = queue.slice(sent.length);
                 writeJSON(QUEUE_KEY, queue);
+                checkServer(data);
                 S.plants = data.plants;
                 S.logs = data.logs;
                 for (const op of queue)
@@ -1104,6 +1205,7 @@
                 writeJSON(CFG_KEY, cfg);
                 queue = [];
                 writeJSON(QUEUE_KEY, queue);
+                checkServer(data);
                 S.plants = data.plants;
                 S.logs = data.logs;
                 Store.save(S);
@@ -1251,9 +1353,37 @@
             const d = new Date();
             return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
         };
+        // 'YYYY-MM-DD' → 11/25（不是今年才加年份）
+        function mdOf(s) {
+            const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s || '');
+            if (!m)
+                return '';
+            return (+m[1] !== new Date().getFullYear() ? m[1] + '/' : '') + `${+m[2]}/${+m[3]}`;
+        }
+        const W = {
+            dry: '乾重',
+            wet: '濕重'
+        };
+        const wnum = v => v == null || v === '' || !isFinite(+v) ? null : +v;
+        function wcell(p, k) {
+            const v = wnum(p[k]);
+            return `<label class="wcell"><span class="wlab"><span>${W[k]}</span><span>${mdOf(p[k + 'At'])}</span></span>
+                  <span class="wbox"><input type="number" inputmode="decimal" step="0.1" min="0" enterkeyhint="done" data-w="${k}" data-pid="${p.id}" value="${v ?? ''}" placeholder="未秤" aria-label="${esc(p.name)} ${W[k]}（克）"><span class="unit">g</span></span></label>`;
+        }
+        const wgridHTML = p => `<div class="wgrid">${wcell(p, 'dry')}${wcell(p, 'wet')}</div>`;
+        // 正在輸入重量時先不要重畫畫面，不然同步完會把打到一半的數字洗掉
+        let pending = false;
+        const typingIn = sel => {
+            const a = document.activeElement;
+            return !!(a && a.matches && a.matches(`${sel} input, ${sel} textarea, ${sel} select`));
+        };
 
         /* ---------- 主畫面 ---------- */
         function render() {
+            if (typingIn('#list')) {
+                pending = true;
+                return;
+            }
             const now = new Date();
             $('#date').textContent = `${now.getMonth() + 1}月${now.getDate()}日 星期${'日一二三四五六'[now.getDay()]}`;
             const all = S.plants.map(status);
@@ -1265,16 +1395,23 @@
             late ? (due ? `${late} 項拖太久、${due} 項該看看` : `有 ${late} 項拖太久了`) :
             due ? `有 ${due} 項該看看了` : '目前都照顧到了';
 
-            document.querySelectorAll('#seg button').forEach(b => b.classList.toggle('on', b.dataset.filter === filter));
+            document.querySelectorAll('#seg button').forEach(b => {
+                const loc = b.dataset.filter;
+                const ss = S.plants.filter(p => p.loc === loc).map(p => status(p).st);
+                const nLate = ss.filter(x => x === 'late').length,
+                    nDue = ss.filter(x => x === 'due').length;
+                b.classList.toggle('on', loc === filter);
+                b.innerHTML = LOC[loc] + (nLate + nDue ? `<span class="badge${nLate ? ' late' : ''}">${nLate + nDue}</span>` : '');
+            });
 
-            const groups = filter === 'all' ? ['in', 'out'] : [filter];
+            const groups = [filter];
             let html = groups.map(loc => {
                 const ps = S.plants.filter(p => p.loc === loc).map(p => ({
                     p,
                     ...status(p)
                 })).sort((a, b) => b.score - a.score);
-                const body = ps.length ? `<div class="rows">${ps.map(rowHTML).join('')}</div>`
-                : `<p class="empty">${LOC[loc]}還沒有植物。到右上角設定新增。</p>`;
+                const body = ps.length ? `<div class="rows">${ps.map(x => x.p.loc === 'succ' ? `<div class="srow">${rowHTML(x)}${wgridHTML(x.p)}</div>` : rowHTML(x)).join('')}</div>`
+                : `<p class="empty">${LOC[loc]}還沒有植物。${loc === 'succ' ? '打開植物按「編輯」，把分頁改成多肉；或到右上角設定新增。' : '到右上角設定新增。'}</p>`;
                 return `<section class="group"><h2>${LOC[loc]}</h2>${body}</section>`;
             }).join('');
 
@@ -1318,7 +1455,7 @@
         }
 
         /* ---------- 紀錄 ---------- */
-        function addLog(pid, act, ts) {
+        function addLog(pid, act, ts, memo) {
             const l = {
                 id: uid(),
                 pid,
@@ -1326,7 +1463,9 @@
                 ts
             };
             const p = plantById(pid);
-            if (act === 'fert' && p && p.fert)
+            if (memo)
+                l.memo = memo;
+            else if (act === 'fert' && p && p.fert)
                 l.memo = p.fert;
             commit({
                 t: 'addLog',
@@ -1340,16 +1479,66 @@
                 id
             });
         }
-        function logWithUndo(pid, act, ts=Date.now()) {
+        function logWithUndo(pid, act, ts=Date.now(), memo) {
             const p = plantById(pid);
             if (!p)
                 return;
-            const l = addLog(pid, act, ts);
+            const l = addLog(pid, act, ts, memo);
             refresh();
             toast(`${p.name} 已${ACT[act]}${l.memo ? `（${l.memo}）` : ''}`, () => {
                 removeLog(l.id);
                 refresh();
             });
+        }
+
+        function saveWeight(input) {
+            const p = plantById(input.dataset.pid),
+                k = input.dataset.w;
+            if (!p || !W[k])
+                return;
+            const raw = input.value.trim();
+            const v = raw === '' ? null : Math.round(parseFloat(raw) * 10) / 10;
+            if (raw !== '' && !(v > 0)) {
+                input.value = wnum(p[k]) ?? '';
+                return toast('重量要填大於 0 的數字');
+            }
+            if (v === wnum(p[k]))
+                return;
+            commit({
+                t: 'putPlant',
+                plant: {
+                    ...p,
+                    [k]: v,
+                    [k + 'At']: v == null ? null : ymd()
+                }
+            });
+            refresh();
+            toast(v == null ? `已清除 ${p.name} 的${W[k]}` : `${p.name} ${W[k]} ${v}g 已記錄`);
+        }
+        // 秤現在的重量，換算在乾重和濕重之間的哪裡
+        function weighInfo(p, now) {
+            const dry = wnum(p.dry),
+                wet = wnum(p.wet);
+            if (dry == null || wet == null)
+                return {
+                    text: '乾重和濕重都填好，才能換算含水量。'
+                };
+            if (!(wet > dry))
+                return {
+                    text: '濕重要比乾重重，請確認兩個數字。'
+                };
+            if (!(now > 0))
+                return {
+                    text: `輸入現在的重量，會換算含水量（乾重 0%，剛澆透 100%）。這盆澆透約吸 ${Math.round((wet - dry) * 10) / 10}g 水。`
+                };
+            const pct = Math.round((now - dry) / (wet - dry) * 100);
+            const text = pct < 0 ? `比乾重還輕 ${Math.round((dry - now) * 10) / 10}g，可能比上次秤乾重時更乾，乾重可以更新成這個數字。`
+            : pct > 100 ? `比濕重還重 ${Math.round((now - wet) * 10) / 10}g，可能剛澆完還沒排完水。`
+            : `含水約 ${pct}%，距離乾重還有 ${Math.round((now - dry) * 10) / 10}g。`;
+            return {
+                pct,
+                text
+            };
         }
 
         /* ---------- 底部面板 ---------- */
@@ -1370,8 +1559,12 @@
         }
         function refresh() {
             render();
-            if (sheet.mode === 'plant')
-                plantSheet(sheet.pid);
+            if (sheet.mode === 'plant') {
+                if (typingIn('#sheet'))
+                    pending = true;
+                else
+                    plantSheet(sheet.pid);
+            }
             if (sheet.mode === 'settings')
                 settingsSheet();
         }
@@ -1407,6 +1600,15 @@
                 </div>
                 ${p.note ? `<p class="note">${esc(p.note)}</p>` : ''}
                 <ul class="stats">${acts.map(a => `<li><span>${ACT[a]}</span><span>${rel(last(p.id, a))}</span></li>`).join('')}${nextHTML(p)}<li><span>近期${pa}間隔</span><span>${g.length >= AUTO_MIN_GAPS ? `${median(g).toFixed(1)} 天` : `紀錄滿 ${AUTO_MIN_GAPS + 1} 筆後顯示`}</span></li></ul>
+                ${p.loc === 'succ' ? `
+                <h4>乾重／濕重</h4>
+                ${wgridHTML(p)}
+                <h4>現在秤一下</h4>
+                <div class="weigh">
+                  <input type="number" inputmode="decimal" step="0.1" min="0" id="wNow" placeholder="現在重量（g）" aria-label="現在重量（克）">
+                  <button type="button" class="btn" data-weigh>記成檢查</button>
+                </div>
+                <p class="meta" id="wNowOut">${weighInfo(p, null).text}</p>` : ''}
                 <h4>現在記一筆</h4>
                 <div class="acts">${acts.map(a => `<button type="button" class="act${a === primary(p) ? ' primary' : ''}" data-sheet-log="${a}">${ACT[a]}</button>`).join('')}</div>
                 <h4>忘了記？補登</h4>
@@ -1424,10 +1626,10 @@
         function editSheet(pid) {
             const p = pid ? plantById(pid) : {
                 name: '',
-                loc: filter === 'out' ? 'out' : 'in',
+                loc: LOC[filter] ? filter : 'in',
                 qty: 1,
                 kind: 'soil',
-                interval: 7,
+                interval: filter === 'succ' ? 14 : 7,
                 fert: defaultFert('soil'),
                 note: '',
                 auto: defaultAuto('soil')
@@ -1442,7 +1644,7 @@
                 <div class="form">
                   <label>名稱<input id="fName" value="${esc(p.name)}" maxlength="30" autocomplete="off"></label>
                   <div class="two">
-                    <label>位置<select id="fLoc">${opt(LOC, p.loc)}</select></label>
+                    <label>分頁<select id="fLoc">${opt(LOC, p.loc)}</select></label>
                     <label>數量<input id="fQty" type="number" min="1" inputmode="numeric" value="${p.qty}"></label>
                   </div>
                   <label>種法<select id="fKind">${opt(KIND, p.kind)}</select>
@@ -1565,7 +1767,7 @@
         async function exportData() {
             const json = JSON.stringify({
                 app: 'plantlog',
-                version: 4,
+                version: 5,
                 exportedAt: new Date().toISOString(),
                 plants: S.plants,
                 logs: S.logs
@@ -1697,6 +1899,15 @@
                 connect(t);
             else if ('disconnect' in d)
                 disconnect();
+            else if ('weigh' in d) {
+                const p = plantById(sheet.pid),
+                    now = parseFloat($('#wNow').value);
+                if (!(now > 0))
+                    return toast('先輸入現在的重量');
+                const w = Math.round(now * 10) / 10,
+                    info = weighInfo(p, w);
+                logWithUndo(sheet.pid, 'check', Date.now(), `秤重 ${w}g${info.pct != null && info.pct >= 0 && info.pct <= 100 ? `（含水約 ${info.pct}%）` : ''}`);
+            }
             else if ('syncNow' in d || t.id === 'syncStat') {
                 if (sync.error)
                     toast(sync.error);
@@ -1704,6 +1915,8 @@
             }
         });
         document.addEventListener('change', e => {
+            if (e.target.dataset && e.target.dataset.w)
+                saveWeight(e.target);
             if (e.target.id === 'importFile' && e.target.files[0])
                 importData(e.target.files[0]);
             if (e.target.id === 'fKind') {
@@ -1715,9 +1928,27 @@
                     $('#fAuto').checked = defaultAuto(e.target.value);
             }
         });
+        document.addEventListener('input', e => {
+            if (e.target.id === 'wNow') {
+                const p = plantById(sheet.pid);
+                if (p)
+                    $('#wNowOut').textContent = weighInfo(p, parseFloat(e.target.value)).text;
+            }
+        });
         document.addEventListener('keydown', e => {
+            if (e.key === 'Enter' && e.target.dataset && e.target.dataset.w)
+                e.target.blur();
             if (e.key === 'Escape')
                 closeSheet();
+        });
+        // 離開輸入框後，補畫剛才延後的畫面
+        document.addEventListener('focusout', () => {
+            setTimeout(() => {
+                if (pending && !typingIn('#list') && !typingIn('#sheet')) {
+                    pending = false;
+                    refresh();
+                }
+            }, 0);
         });
         document.addEventListener('visibilitychange', () => {
             if (!document.hidden) {
