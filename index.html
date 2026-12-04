@@ -276,6 +276,106 @@
         background: var(--late)
     }
 
+    .fhead {
+        background: var(--surface);
+        border-radius: 14px;
+        padding: 14px 16px;
+        margin-top: 18px
+    }
+
+    .fhead .big {
+        font-family: var(--num);
+        font-size: 30px;
+        font-weight: 700;
+        line-height: 1.2
+    }
+
+    .fhead .sub {
+        font-size: 15px;
+        font-weight: 600;
+        margin-top: 2px
+    }
+
+    .fhead .sub.todo {
+        color: var(--soon)
+    }
+
+    .fhead .sub.ok {
+        color: var(--ok)
+    }
+
+    .frow {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 11px 14px;
+        min-height: 56px
+    }
+
+    .frow .txt {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        border: 0;
+        background: none;
+        padding: 0;
+        text-align: left
+    }
+
+    .frow .name {
+        font-size: 16px
+    }
+
+    .frow .quick.done {
+        background: transparent;
+        color: var(--ok);
+        box-shadow: none;
+        font-weight: 600
+    }
+
+    details.skip {
+        margin-top: 22px
+    }
+
+    details.skip summary {
+        font-size: 15px;
+        color: var(--muted);
+        font-weight: 600;
+        margin: 0 4px 8px;
+        cursor: pointer
+    }
+
+    .months {
+        display: grid;
+        grid-template-columns: repeat(6, 1fr);
+        gap: 6px;
+        margin-top: 6px
+    }
+
+    .months button {
+        border: 1px solid var(--line);
+        background: var(--surface);
+        border-radius: 8px;
+        padding: 7px 0;
+        font-size: 14px;
+        color: var(--muted)
+    }
+
+    .months button.on {
+        background: var(--ok);
+        border-color: var(--ok);
+        color: #fff;
+        font-weight: 600
+    }
+
+    .banner.fert {
+        border-color: var(--ok);
+        color: var(--ok);
+        margin: 18px 0 0
+    }
+
     .weigh {
         display: grid;
         grid-template-columns: 1fr auto;
@@ -859,6 +959,7 @@
                 <button type="button" data-filter="in">室內</button>
                 <button type="button" data-filter="out">室外</button>
                 <button type="button" data-filter="succ">多肉</button>
+                <button type="button" data-filter="fert">施肥</button>
             </div>
             <button type="button" class="icon-btn" id="settingsBtn" aria-label="設定與備份">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
@@ -917,6 +1018,19 @@
         const defaultFert = kind => FERT[kind] ?? '';
         // 土耕看介質乾濕，適合自動；水耕換水、空氣鳳梨噴水是照習慣排的，預設固定天數
         const defaultAuto = kind => kind === 'soil';
+        // 施肥濃度：存成 1000／2000／3000／half
+        const RATIO = {
+            '1000': '1:1000',
+            '2000': '1:2000',
+            '3000': '1:3000',
+            half: '標籤用量一半'
+        };
+        const GRAMS = {
+            '1000': '每公升 1 克',
+            '2000': '每公升 0.5 克',
+            '3000': '每公升約 0.33 克',
+            half: ''
+        };
         const $ = s => document.querySelector(s);
         const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
         const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
@@ -1030,7 +1144,7 @@
         try {
             filter = localStorage.getItem(FILTER_KEY) || 'in';
         } catch (e) {}
-        if (!LOC[filter])
+        if (!LOC[filter] && filter !== 'fert')
             filter = 'in';
         /* ---------- 同步（Google 試算表） ---------- */
         const CFG_KEY = 'plantlog.sync',
@@ -1124,9 +1238,9 @@
         }
         // 舊版 Apps Script 不認得「多肉」和重量欄位，同步後會被改回室內、重量消失
         function checkServer(data) {
-            const old = !(data.schema >= 5);
+            const old = !(data.schema >= 6);
             if (old && !sync.oldServer)
-                toast('試算表的 Apps Script 還是舊版，多肉分頁和乾濕重不會存進試算表');
+                toast(data.schema >= 5 ? '試算表的 Apps Script 還是舊版，施肥設定不會存進試算表' : '試算表的 Apps Script 還是舊版，多肉、乾濕重和施肥設定不會存進試算表');
             sync.oldServer = old;
         }
         async function runSync() {
@@ -1378,6 +1492,198 @@
             return !!(a && a.matches && a.matches(`${sel} input, ${sel} textarea, ${sel} select`));
         };
 
+        /* ---------- 施肥 ---------- */
+        // 固定施肥日：每月第一個週六。這一輪的範圍是「施肥日前 7 天」到「下個施肥日前 7 天」
+        function firstSat(y, m) {
+            const d = new Date(y, m, 1);
+            d.setDate(1 + (6 - d.getDay() + 7) % 7);
+            return d.getTime();
+        }
+        const roundOf = (y, m) => {
+            const t = firstSat(y, m),
+                n = firstSat(y, m + 1);
+            const d = new Date(t);
+            return {
+                date: t,
+                month: d.getMonth() + 1,
+                from: t - 7 * DAY,
+                to: n - 7 * DAY
+            };
+        };
+        function currentRound(now=Date.now()) {
+            const d = new Date(now);
+            let y = d.getFullYear(),
+                m = d.getMonth();
+            let r = roundOf(y, m);
+            if (now < r.from)
+                r = roundOf(y, m - 1);
+            else if (now >= r.to)
+                r = roundOf(y, m + 1);
+            return r;
+        }
+        const nextRound = r => {
+            const d = new Date(r.date);
+            return roundOf(d.getFullYear(), d.getMonth() + 1);
+        };
+        const ALL_MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+        function monthsOf(p) {
+            const raw = String(p.fm ?? '').trim();
+            if (!raw)
+                return ALL_MONTHS;
+            const ms = [...new Set(raw.split(/[,、\s/]+/).map(Number).filter(n => n >= 1 && n <= 12))].sort((a, b) => a - b);
+            return ms.length ? ms : ALL_MONTHS;
+        }
+        // [10,11,12,1,2,3,4,5] → 10–5 月；[3,5,9,11] → 3、5、9、11 月
+        function monthsText(ms) {
+            if (ms.length === 12)
+                return '每月';
+            const set = new Set(ms),
+                runs = [];
+            let start = ALL_MONTHS.find(m => set.has(m) && !set.has(m === 1 ? 12 : m - 1));
+            if (start == null)
+                return '每月';
+            const seen = new Set();
+            for (let i = 0; i < 12; i++) {
+                const m = (start - 1 + i) % 12 + 1;
+                if (!set.has(m) || seen.has(m))
+                    continue;
+                let e = m;
+                while (set.has(e % 12 + 1) && !seen.has(e % 12 + 1) && e % 12 + 1 !== m)
+                    e = e % 12 + 1;
+                let x = m;
+                for (;;) {
+                    seen.add(x);
+                    if (x === e)
+                        break;
+                    x = x % 12 + 1;
+                }
+                runs.push(m === e ? `${m}` : (e === m % 12 + 1 ? `${m}、${e}` : `${m}–${e}`));
+            }
+            return runs.join('、') + ' 月';
+        }
+        const startOf = p => {
+            const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(p.fs || '');
+            return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : null;
+        };
+        // 這一輪要不要施、用什麼濃度；不用施就回傳原因
+        function fertPlan(p, r) {
+            if (!RATIO[p.fr])
+                return {
+                    skip: '不施肥'
+                };
+            const ms = monthsOf(p);
+            if (!ms.includes(r.month))
+                return {
+                    skip: `只在 ${monthsText(ms)}施`
+                };
+            const st = startOf(p);
+            if (st != null && r.date < sod(st))
+                return {
+                    skip: `${mdOf(p.fs)} 開始施`
+                };
+            const winter = [12, 1, 2].includes(r.month) && RATIO[p.fw];
+            return {
+                ratio: winter ? p.fw : p.fr,
+                winter: !!winter
+            };
+        }
+        const fertName = p => (p.fert || '').trim() || (p.fr === 'half' ? '易施肥' : '花寶2號');
+        function fertDone(p, r) {
+            let m = null;
+            for (const l of S.logs)
+                if (l.pid === p.id && l.act === 'fert' && l.ts >= r.from && l.ts < r.to && (!m || l.ts > m.ts))
+                    m = l;
+            return m;
+        }
+        const roundLabel = r => {
+            const d = new Date(r.date);
+            return `${d.getMonth() + 1}/${d.getDate()}（六）`;
+        };
+        function fertStats(r) {
+            const due = [],
+                skip = [];
+            for (const p of S.plants) {
+                const plan = fertPlan(p, r);
+                if (plan.ratio)
+                    due.push({
+                        p,
+                        plan,
+                        done: fertDone(p, r)
+                    });
+                else if (RATIO[p.fr] || p.fr)
+                    skip.push({
+                        p,
+                        why: plan.skip
+                    });
+                else
+                    skip.push({
+                        p,
+                        why: '不施肥'
+                    });
+            }
+            return {
+                due,
+                skip,
+                left: due.filter(x => !x.done).length
+            };
+        }
+        // 施肥日前兩天開始提醒
+        const fertAlert = r => Date.now() >= r.date - 2 * DAY;
+        function nextFertOf(p) {
+            let r = currentRound();
+            for (let i = 0; i < 14; i++, r = nextRound(r)) {
+                const plan = fertPlan(p, r);
+                if (plan.ratio && !(i === 0 && fertDone(p, r)))
+                    return {
+                        r,
+                        plan
+                    };
+            }
+            return null;
+        }
+        function fertMemo(p) {
+            const plan = fertPlan(p, currentRound());
+            const ratio = plan.ratio || p.fr;
+            return RATIO[ratio] ? `${fertName(p)} ${RATIO[ratio]}` : (p.fert || '');
+        }
+        function ruleText(p) {
+            if (!RATIO[p.fr])
+                return '不施肥';
+            return `${RATIO[p.fr]}，${monthsText(monthsOf(p))}${RATIO[p.fw] ? `，冬季 ${RATIO[p.fw]}` : ''}${p.fs ? `，${mdOf(p.fs)} 起` : ''}`;
+        }
+        function fertHTML() {
+            const r = currentRound(),
+                st = fertStats(r),
+                nr = nextRound(r),
+                nst = fertStats(nr);
+            const groups = {};
+            for (const x of st.due) {
+                const k = `${fertName(x.p)}｜${x.plan.ratio}`;
+                (groups[k] = groups[k] || []).push(x);
+            }
+            const order = ['1000', '2000', '3000', 'half'];
+            const keys = Object.keys(groups).sort((a, b) => order.indexOf(a.split('｜')[1]) - order.indexOf(b.split('｜')[1]));
+            const before = Date.now() < r.date;
+            let html = `<section class="fhead">
+                <div class="meta">${before ? '下次施肥日' : '這次施肥日'}</div>
+                <div class="big">${roundLabel(r)}</div>
+                <div class="sub ${st.left ? 'todo' : 'ok'}">${!st.due.length ? '這次沒有要施的' : st.left ? `${st.due.length} 盆要施，還剩 ${st.left} 盆` : `${st.due.length} 盆都施完了`}</div>
+                <p class="meta" style="margin:8px 0 0">土還濕的不要為了施肥提早澆，等這週該澆水時再換成肥水。觀音蓮、竹芋上個月沒長新葉就跳過。</p>
+              </section>`;
+            html += keys.map(k => {
+                const [name, ratio] = k.split('｜');
+                const list = groups[k].sort((a, b) => !!a.done - !!b.done);
+                return `<section class="group"><h2>${esc(name)} ${RATIO[ratio]}${GRAMS[ratio] ? `（${GRAMS[ratio]}）` : ''}</h2><div class="rows">${list.map(({p, plan, done}) => `<div class="frow">
+                    <button type="button" class="txt" data-open="${p.id}"><span class="name">${esc(p.name)}</span><span class="meta">${LOC[p.loc]}${plan.winter ? '，冬季濃度' : ''}${done ? `，${fmt(done.ts)} 已施` : ''}</span></button>
+                    ${done ? '<span class="quick done">已施 ✓</span>' : `<button type="button" class="quick fert" data-log="${p.id}" data-act="fert">施肥</button>`}
+                  </div>`).join('')}</div></section>`;
+            }).join('');
+            if (st.skip.length)
+                html += `<details class="skip"><summary>這次不施（${st.skip.length} 盆）</summary><div class="rows">${st.skip.map(({p, why}) => `<div class="frow"><button type="button" class="txt" data-open="${p.id}"><span class="name">${esc(p.name)}</span><span class="meta">${LOC[p.loc]}，${why}</span></button></div>`).join('')}</div></details>`;
+            html += `<p class="meta" style="margin:16px 4px">下一次 ${roundLabel(nr)}：${nst.due.length} 盆。每盆的濃度和月份在植物的「編輯」裡改。</p>`;
+            return html;
+        }
+
         /* ---------- 主畫面 ---------- */
         function render() {
             if (typingIn('#list')) {
@@ -1395,8 +1701,16 @@
             late ? (due ? `${late} 項拖太久、${due} 項該看看` : `有 ${late} 項拖太久了`) :
             due ? `有 ${due} 項該看看了` : '目前都照顧到了';
 
+            const fr = currentRound(),
+                fst = fertStats(fr),
+                fAlert = fertAlert(fr) && fst.left > 0;
             document.querySelectorAll('#seg button').forEach(b => {
                 const loc = b.dataset.filter;
+                if (loc === 'fert') {
+                    b.classList.toggle('on', filter === 'fert');
+                    b.innerHTML = '施肥' + (fAlert ? `<span class="badge">${fst.left}</span>` : '');
+                    return;
+                }
                 const ss = S.plants.filter(p => p.loc === loc).map(p => status(p).st);
                 const nLate = ss.filter(x => x === 'late').length,
                     nDue = ss.filter(x => x === 'due').length;
@@ -1404,8 +1718,11 @@
                 b.innerHTML = LOC[loc] + (nLate + nDue ? `<span class="badge${nLate ? ' late' : ''}">${nLate + nDue}</span>` : '');
             });
 
-            const groups = [filter];
-            let html = groups.map(loc => {
+            const groups = filter === 'fert' ? [] : [filter];
+            let html = filter === 'fert' ? fertHTML() : '';
+            if (filter !== 'fert' && fAlert)
+                html += `<button type="button" class="banner fert" data-filter="fert">${roundLabel(fr)} 施肥日：還有 ${fst.left} 盆，點這裡看</button>`;
+            html += groups.map(loc => {
                 const ps = S.plants.filter(p => p.loc === loc).map(p => ({
                     p,
                     ...status(p)
@@ -1427,14 +1744,17 @@
             const big = d == null ? '—' : d === 0 ? '今天' : d;
             const small = d == null ? '還沒紀錄' : d === 0 ? `已${ACT[a]}` :
             st === 'due' ? (p.loc === 'succ' && a === 'water' ? '該檢查' : DUE_WORD[a]) : st === 'late' ? `太久沒${ACT[a]}` : `天前${ACT[a]}`;
-            const parts = p.name === KIND[p.kind] ? [] : [KIND[p.kind]];
+            const parts = p.name === KIND[p.kind] || p.loc === 'succ' ? [] : [KIND[p.kind]];
             if (iv)
                 parts.push((isAuto(p) ? '自動：' : '') + every(iv));
             let meta = parts.join('，');
             if (p.kind === 'soil') {
                 const c = last(p.id, 'check'),
                     w = last(p.id, 'water');
-                if (c != null && (w == null || c > w))
+                const wl = p.loc === 'succ' ? lastWeigh(p) : null;
+                if (wl)
+                    meta += `${meta ? '，' : ''}${rel(wl.ts)}秤 ${wl.g}g${pctText(p, wl.g)}`;
+                else if (c != null && (w == null || c > w))
                     meta += `，${rel(c)}檢查過`;
             }
             const f = last(p.id, 'fert');
@@ -1448,7 +1768,8 @@
                 </button>
                 <div class="btns">
                   <button type="button" class="quick" data-log="${p.id}" data-act="${a}">${ACT[a]}</button>
-                  ${p.kind === 'soil' ? `<button type="button" class="quick fert" data-log="${p.id}" data-act="check">檢查</button>`
+                  ${p.loc === 'succ' && p.kind === 'soil' ? `<button type="button" class="quick fert" data-weigh-open="${p.id}">秤重</button>`
+                  : p.kind === 'soil' ? `<button type="button" class="quick fert" data-log="${p.id}" data-act="check">檢查</button>`
                   : `<button type="button" class="quick fert" data-log="${p.id}" data-act="fert">施肥</button>`}
                 </div>
               </div>`;
@@ -1465,8 +1786,8 @@
             const p = plantById(pid);
             if (memo)
                 l.memo = memo;
-            else if (act === 'fert' && p && p.fert)
-                l.memo = p.fert;
+            else if (act === 'fert' && p && fertMemo(p))
+                l.memo = fertMemo(p);
             commit({
                 t: 'addLog',
                 log: l
@@ -1541,6 +1862,51 @@
             };
         }
 
+        const WEIGH_RE = /秤重 ([\d.]+)g/;
+        function lastWeigh(p) {
+            const w = last(p.id, 'water');
+            let m = null;
+            for (const l of S.logs)
+                if (l.pid === p.id && l.act === 'check' && WEIGH_RE.test(l.memo || '') && (w == null || l.ts > w) && (!m || l.ts > m.ts))
+                    m = l;
+            return m ? {
+                ts: m.ts,
+                g: +WEIGH_RE.exec(m.memo)[1]
+            } : null;
+        }
+        function pctText(p, g) {
+            const pct = weighInfo(p, g).pct;
+            return pct != null && pct >= 0 && pct <= 100 ? `，含水 ${pct}%` : '';
+        }
+        function weighSheet(pid, from) {
+            const p = plantById(pid);
+            if (!p)
+                return closeSheet();
+            sheet = {
+                mode: 'weigh',
+                pid,
+                from
+            };
+            const dry = wnum(p.dry),
+                wet = wnum(p.wet);
+            openSheet(`
+                <div class="sh-head"><div><h3>${esc(p.name)} 秤重</h3>
+                  <div class="meta">乾重 ${dry != null ? dry + 'g' : '未秤'}，濕重 ${wet != null ? wet + 'g' : '未秤'}</div></div></div>
+                <div class="form">
+                  <input type="number" inputmode="decimal" step="0.1" min="0" id="wNow" placeholder="現在重量（g）" aria-label="現在重量（克）">
+                </div>
+                <p class="meta" id="wNowOut">${weighInfo(p, null).text}</p>
+                <div class="form-actions">
+                  <button type="button" class="btn" data-weigh="check">還不用澆・記檢查</button>
+                  <button type="button" class="btn primary" data-weigh="water">要澆了・記澆水</button>
+                </div>
+                <button type="button" class="btn danger block" data-weigh-cancel>取消</button>
+              `);
+            try {
+                $('#wNow').focus();
+            } catch (e) {}
+        }
+
         /* ---------- 底部面板 ---------- */
         let sheet = {
             mode: null,
@@ -1595,7 +1961,10 @@
                   <div><h3>${esc(p.name)}${p.qty > 1 ? `<span class="qty">×${p.qty}</span>` : ''}</h3>
                   <div class="meta">${LOC[p.loc]}，${KIND[p.kind]}${iv ? `，${isAuto(p) ? '自動：' : ''}${every(iv)}${pa}` : ''}</div>
                   ${p.auto && !isAuto(p) ? `<div class="meta">自動天數要等${pa}紀錄滿 ${AUTO_MIN_GAPS + 1} 筆才開始算，${p.interval ? `目前先用 ${p.interval} 天` : '目前不提醒'}</div>` : ''}
-                  ${p.fert ? `<div class="meta">肥料：${esc(p.fert)}</div>` : ''}</div>
+                  <div class="meta">施肥：${RATIO[p.fr] ? `${esc(fertName(p))} ${ruleText(p)}${(() => {
+                      const n = nextFertOf(p);
+                      return n ? `；下次 ${roundLabel(n.r)}${n.plan.winter ? `（${RATIO[n.plan.ratio]}）` : ''}` : '';
+                  })()}` : (p.fert ? esc(p.fert) + '，還沒設定施肥規則' : '不施肥')}</div></div>
                   <button type="button" class="btn small" data-edit="${p.id}">編輯</button>
                 </div>
                 ${p.note ? `<p class="note">${esc(p.note)}</p>` : ''}
@@ -1603,12 +1972,11 @@
                 ${p.loc === 'succ' ? `
                 <h4>乾重／濕重</h4>
                 ${wgridHTML(p)}
-                <h4>現在秤一下</h4>
-                <div class="weigh">
-                  <input type="number" inputmode="decimal" step="0.1" min="0" id="wNow" placeholder="現在重量（g）" aria-label="現在重量（克）">
-                  <button type="button" class="btn" data-weigh>記成檢查</button>
-                </div>
-                <p class="meta" id="wNowOut">${weighInfo(p, null).text}</p>` : ''}
+                ${(() => {
+                    const wl = lastWeigh(p);
+                    return wl ? `<p class="meta">澆水後最近一次：${rel(wl.ts)}秤 ${wl.g}g${pctText(p, wl.g)}</p>` : '';
+                })()}
+                <button type="button" class="btn block" data-weigh-open="${p.id}" data-from="plant">秤重</button>` : ''}
                 <h4>現在記一筆</h4>
                 <div class="acts">${acts.map(a => `<button type="button" class="act${a === primary(p) ? ' primary' : ''}" data-sheet-log="${a}">${ACT[a]}</button>`).join('')}</div>
                 <h4>忘了記？補登</h4>
@@ -1630,9 +1998,17 @@
                 qty: 1,
                 kind: 'soil',
                 interval: filter === 'succ' ? 14 : 7,
-                fert: defaultFert('soil'),
+                fert: '花寶2號',
                 note: '',
-                auto: defaultAuto('soil')
+                auto: defaultAuto('soil'),
+                fr: '2000',
+                fw: '',
+                fm: '',
+                // 新買的先等 3 週再施肥
+                fs: (() => {
+                    const d = new Date(Date.now() + 21 * DAY);
+                    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+                })()
             };
             sheet = {
                 mode: 'edit',
@@ -1649,9 +2025,18 @@
                   </div>
                   <label>種法<select id="fKind">${opt(KIND, p.kind)}</select>
                     <small>土耕記「澆水」，水耕記「換水」，空氣鳳梨記「噴水」。</small></label>
-                  <label>肥料<input id="fFert" value="${esc(p.fert ?? '')}" list="fertList" maxlength="40" autocomplete="off" placeholder="例如：花寶2號（1:1000）">
-                    <small>按「施肥」時會一起記下用了哪種肥料。</small></label>
-                  <datalist id="fertList"><option value="易施肥"><option value="花寶2號（1:1000）"></datalist>
+                  <label>肥料<input id="fFert" value="${esc(p.fert ?? '')}" list="fertList" maxlength="40" autocomplete="off" placeholder="例如：花寶2號">
+                    <small>只寫肥料名稱，濃度在下面選。</small></label>
+                  <datalist id="fertList"><option value="花寶2號"><option value="易施肥"></datalist>
+                  <div class="two">
+                    <label>施肥濃度<select id="fRatio"><option value=""${!RATIO[p.fr] ? ' selected' : ''}>不施肥</option>${opt(RATIO, p.fr)}</select></label>
+                    <label>冬季（12–2 月）<select id="fWinter"><option value="">跟平常一樣</option>${opt({ '2000': '1:2000', '3000': '1:3000' }, p.fw)}</select></label>
+                  </div>
+                  <label>施肥月份</label>
+                  <div class="months" id="fMonths">${ALL_MONTHS.map(m => `<button type="button" data-month="${m}" class="${monthsOf(p).includes(m) ? 'on' : ''}">${m}月</button>`).join('')}</div>
+                  <small class="hint">每月第一個週六是施肥日，只有選到的月份會出現在「施肥」分頁。冬天停肥就把 12、1、2 月取消。</small>
+                  <label>開始施肥（換盆或新買後）<input id="fStart" type="date" value="${esc(p.fs || '')}">
+                    <small>這天以前的施肥日都先跳過。不用等就清空。</small></label>
                   <label>提醒間隔（天）<input id="fInt" type="number" min="0" inputmode="numeric" value="${p.interval || 0}">
                     <small>到這個天數會變黃、提醒你去看看，拖太久才變紅。填 0 就不提醒。有開自動調整的話，紀錄不夠時才用這個天數。</small></label>
                   <label class="check"><input type="checkbox" id="fAuto"${p.auto ? ' checked' : ''}><span>依實際紀錄自動調整天數</span></label>
@@ -1680,8 +2065,16 @@
                 interval: Math.max(0, parseInt($('#fInt').value, 10) || 0),
                 fert: $('#fFert').value.trim(),
                 note: $('#fNote').value.trim(),
-                auto: $('#fAuto').checked
+                auto: $('#fAuto').checked,
+                fr: $('#fRatio').value,
+                fw: $('#fWinter').value,
+                fm: [...document.querySelectorAll('#fMonths button.on')].map(b => b.dataset.month).join('、'),
+                fs: $('#fStart').value || null
             };
+            if (data.fr && !data.fm) {
+                toast('施肥月份至少要選一個月，不施肥的話濃度選「不施肥」');
+                return;
+            }
             if (sheet.pid) {
                 commit({
                     t: 'putPlant',
@@ -1753,7 +2146,9 @@
                 <p class="meta">開啟自動調整的植物，會用最近 ${AUTO_MIN_GAPS} 次間隔的中位數當提醒天數，紀錄不夠時先用你設定的天數。</p>
                 <p class="meta">顏色：藍色是今天已經澆過；綠色還不用管；黃色是到天數了，去戳竹籤看看（多肉是去秤重）；紅色是過了該看的日子又拖了半個間隔，都沒澆也沒檢查。</p>
                 <p class="meta">戳了土還濕（多肉是秤了還比乾重重）就按「檢查」，會延後間隔的三分之一再提醒（至少 1 天，例如 5 天的植物延 2 天）。之後真的澆水，實際間隔會算進自動天數。</p>
+                <p class="meta">施肥：每月第一個週六是施肥日，前兩天開始在最上面提醒。哪些植物要施、用什麼濃度，看「施肥」分頁。</p>
                 <p class="meta">目前共 ${S.plants.length} 項植物、${S.logs.length} 筆紀錄。</p>
+                <p class="meta">目前網址：${esc(location.origin + location.pathname)}</p>
               `);
         }
 
@@ -1899,14 +2294,29 @@
                 connect(t);
             else if ('disconnect' in d)
                 disconnect();
-            else if ('weigh' in d) {
-                const p = plantById(sheet.pid),
+            else if (d.month)
+                t.classList.toggle('on');
+            else if (d.weighOpen)
+                weighSheet(d.weighOpen, d.from || null);
+            else if ('weighCancel' in d)
+                sheet.from === 'plant' ? plantSheet(sheet.pid) : closeSheet();
+            else if (d.weigh) {
+                const pid = sheet.pid,
+                    from = sheet.from,
+                    p = plantById(pid),
                     now = parseFloat($('#wNow').value);
+                if (!p)
+                    return closeSheet();
                 if (!(now > 0))
                     return toast('先輸入現在的重量');
+                if (document.activeElement && document.activeElement.blur)
+                    document.activeElement.blur();
                 const w = Math.round(now * 10) / 10,
-                    info = weighInfo(p, w);
-                logWithUndo(sheet.pid, 'check', Date.now(), `秤重 ${w}g${info.pct != null && info.pct >= 0 && info.pct <= 100 ? `（含水約 ${info.pct}%）` : ''}`);
+                    info = weighInfo(p, w),
+                    pc = info.pct != null && info.pct >= 0 && info.pct <= 100 ? `（含水約 ${info.pct}%）` : '';
+                // 先把面板切回去，再記錄，復原提示才不會被蓋掉
+                from === 'plant' ? (sheet = { mode: 'plant', pid }) : closeSheet();
+                logWithUndo(pid, d.weigh === 'water' ? 'water' : 'check', Date.now(), `${d.weigh === 'water' ? '澆前' : '秤重'} ${w}g${pc}`);
             }
             else if ('syncNow' in d || t.id === 'syncStat') {
                 if (sync.error)
@@ -1920,9 +2330,12 @@
             if (e.target.id === 'importFile' && e.target.files[0])
                 importData(e.target.files[0]);
             if (e.target.id === 'fKind') {
-                const f = $('#fFert');
-                if (!f.value.trim() || Object.values(FERT).includes(f.value.trim()))
-                    f.value = defaultFert(e.target.value);
+                // 新增植物時，換種法就換肥料預設值
+                if (!sheet.pid) {
+                    const k = e.target.value;
+                    $('#fFert').value = k === 'water' ? '易施肥' : k === 'air' ? '' : '花寶2號';
+                    $('#fRatio').value = k === 'water' ? 'half' : k === 'air' ? '' : '2000';
+                }
                 // 新增植物時，換種法就跟著換自動的預設值；編輯既有植物時不動你的選擇
                 if (!sheet.pid)
                     $('#fAuto').checked = defaultAuto(e.target.value);
