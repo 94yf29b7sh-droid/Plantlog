@@ -1426,7 +1426,7 @@
             const fill = st === 'none' || !due ? 0 : Math.max(0, 1 - d / due);
             const big = d == null ? '—' : d === 0 ? '今天' : d;
             const small = d == null ? '還沒紀錄' : d === 0 ? `已${ACT[a]}` :
-            st === 'due' ? DUE_WORD[a] : st === 'late' ? `太久沒${ACT[a]}` : `天前${ACT[a]}`;
+            st === 'due' ? (p.loc === 'succ' && a === 'water' ? '該檢查' : DUE_WORD[a]) : st === 'late' ? `太久沒${ACT[a]}` : `天前${ACT[a]}`;
             const parts = p.name === KIND[p.kind] ? [] : [KIND[p.kind]];
             if (iv)
                 parts.push((isAuto(p) ? '自動：' : '') + every(iv));
@@ -1749,10 +1749,10 @@
                 <button type="button" class="btn block" data-export>匯出備份</button>
                 <label class="btn block">匯入備份<input type="file" id="importFile" accept="application/json,.json" hidden></label>
                 <h4>關於提醒</h4>
-                <p class="meta">天數只是參考，澆水前還是用竹籤確認土壤。</p>
+                <p class="meta">天數只是參考，澆水前還是用竹籤確認土壤；多肉用秤重確認。</p>
                 <p class="meta">開啟自動調整的植物，會用最近 ${AUTO_MIN_GAPS} 次間隔的中位數當提醒天數，紀錄不夠時先用你設定的天數。</p>
-                <p class="meta">顏色：藍色是今天已經澆過；綠色還不用管；黃色是到天數了，去戳竹籤看看；紅色是過了該看的日子又拖了半個間隔，都沒澆也沒檢查。</p>
-                <p class="meta">戳了土還濕就按「檢查」，會延後間隔的三分之一再提醒（至少 1 天，例如 5 天的植物延 2 天）。之後真的澆水，實際間隔會算進自動天數。</p>
+                <p class="meta">顏色：藍色是今天已經澆過；綠色還不用管；黃色是到天數了，去戳竹籤看看（多肉是去秤重）；紅色是過了該看的日子又拖了半個間隔，都沒澆也沒檢查。</p>
+                <p class="meta">戳了土還濕（多肉是秤了還比乾重重）就按「檢查」，會延後間隔的三分之一再提醒（至少 1 天，例如 5 天的植物延 2 天）。之後真的澆水，實際間隔會算進自動天數。</p>
                 <p class="meta">目前共 ${S.plants.length} 項植物、${S.logs.length} 筆紀錄。</p>
               `);
         }
