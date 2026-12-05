@@ -1878,6 +1878,19 @@
             const pct = weighInfo(p, g).pct;
             return pct != null && pct >= 0 && pct <= 100 ? `，含水 ${pct}%` : '';
         }
+        // 濕重自動更新：澆水後 6～36 小時內第一次秤重（記檢查），就把那個重量當新的濕重。
+        // 剛澆完盆底還在滴水，秤起來會偏重，所以 6 小時內秤的不算。
+        const WET_FROM = 6 * 36e5,
+            WET_TO = 36 * 36e5;
+        function wetUpdateDue(p, ts = Date.now()) {
+            const w = last(p.id, 'water');
+            if (w == null || ts - w < WET_FROM || ts - w > WET_TO)
+                return false;
+            for (const l of S.logs)
+                if (l.pid === p.id && l.act === 'check' && WEIGH_RE.test(l.memo || '') && l.ts >= w + WET_FROM)
+                    return false;
+            return true;
+        }
         function weighSheet(pid, from) {
             const p = plantById(pid);
             if (!p)
@@ -1896,6 +1909,7 @@
                   <input type="number" inputmode="decimal" step="0.1" min="0" id="wNow" placeholder="現在重量（g）" aria-label="現在重量（克）">
                 </div>
                 <p class="meta" id="wNowOut">${weighInfo(p, null).text}</p>
+                ${wetUpdateDue(p) ? '<p class="meta">這是澆水後第一次秤，按「還不用澆・記檢查」會把這個重量存成新的濕重。</p>' : ''}
                 <div class="form-actions">
                   <button type="button" class="btn" data-weigh="check">還不用澆・記檢查</button>
                   <button type="button" class="btn primary" data-weigh="water">要澆了・記澆水</button>
@@ -2146,6 +2160,7 @@
                 <p class="meta">開啟自動調整的植物，會用最近 ${AUTO_MIN_GAPS} 次間隔的中位數當提醒天數，紀錄不夠時先用你設定的天數。</p>
                 <p class="meta">顏色：藍色是今天已經澆過；綠色還不用管；黃色是到天數了，去戳竹籤看看（多肉是去秤重）；紅色是過了該看的日子又拖了半個間隔，都沒澆也沒檢查。</p>
                 <p class="meta">戳了土還濕（多肉是秤了還比乾重重）就按「檢查」，會延後間隔的三分之一再提醒（至少 1 天，例如 5 天的植物延 2 天）。之後真的澆水，實際間隔會算進自動天數。</p>
+                <p class="meta">多肉濕重：澆水後 6～36 小時內第一次秤重，會自動存成新的濕重（剛澆完還在滴水，秤起來會偏重，所以不算）。濕重格子也可以自己改。</p>
                 <p class="meta">施肥：每月第一個週六是施肥日，前兩天開始在最上面提醒。哪些植物要施、用什麼濃度，看「施肥」分頁。</p>
                 <p class="meta">目前共 ${S.plants.length} 項植物、${S.logs.length} 筆紀錄。</p>
                 <p class="meta">目前網址：${esc(location.origin + location.pathname)}</p>
@@ -2311,9 +2326,21 @@
                     return toast('先輸入現在的重量');
                 if (document.activeElement && document.activeElement.blur)
                     document.activeElement.blur();
-                const w = Math.round(now * 10) / 10,
-                    info = weighInfo(p, w),
-                    pc = info.pct != null && info.pct >= 0 && info.pct <= 100 ? `（含水約 ${info.pct}%）` : '';
+                const w = Math.round(now * 10) / 10;
+                const dryW = wnum(p.dry);
+                // 澆水後第一次秤（6～36 小時內）就更新濕重；比乾重還輕就不更新
+                const newWet = d.weigh === 'check' && wetUpdateDue(p) && (dryW == null || w > dryW);
+                if (newWet)
+                    commit({
+                        t: 'putPlant',
+                        plant: {
+                            ...p,
+                            wet: w,
+                            wetAt: ymd()
+                        }
+                    });
+                const info = weighInfo(plantById(pid), w),
+                    pc = newWet ? '（新濕重）' : info.pct != null && info.pct >= 0 && info.pct <= 100 ? `（含水約 ${info.pct}%）` : '';
                 // 先把面板切回去，再記錄，復原提示才不會被蓋掉
                 from === 'plant' ? (sheet = { mode: 'plant', pid }) : closeSheet();
                 logWithUndo(pid, d.weigh === 'water' ? 'water' : 'check', Date.now(), `${d.weigh === 'water' ? '澆前' : '秤重'} ${w}g${pc}`);
