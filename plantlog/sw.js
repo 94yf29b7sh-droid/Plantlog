@@ -1,9 +1,10 @@
 // 離線快取：先抓網路最新版，抓不到才用快取（改版後打開 App 就會更新）
-const CACHE = 'plantlog-v13';
+const CACHE = 'plantlog-v14';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './apple-touch-icon.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)));
+  // cache: 'reload'：安裝新版時不要用瀏覽器暫存的舊檔
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' })))));
   self.skipWaiting();
 });
 self.addEventListener('activate', e => {
@@ -14,7 +15,8 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
   e.respondWith(
-    fetch(req).then(res => {
+    // cache: 'no-cache'：每次都跟 GitHub 確認有沒有新版（沒改過就很快），不會被瀏覽器暫存卡住 10 分鐘
+    fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then(res => {
       const copy = res.clone();
       caches.open(CACHE).then(c => c.put(req, copy));
       return res;
