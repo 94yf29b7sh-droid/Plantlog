@@ -1972,6 +1972,27 @@
                     g: +WEIGH_RE.exec(l.memo)[1]
                 }));
         }
+        // 預估什麼時候會降到 targetG：用最近一次秤重，和它之前至少隔半天的那次秤重，算每天掉幾克。
+        // 秤不到兩次、或重量沒有在掉（例如下雨變潮），就不預估（回傳 null）
+        function dryEta(ws, targetG) {
+            const lw = ws[ws.length - 1];
+            let prev = null;
+            for (let i = ws.length - 2; i >= 0; i--)
+                if (lw.ts - ws[i].ts >= DAY / 2) {
+                    prev = ws[i];
+                    break;
+                }
+            if (!prev)
+                return null;
+            const perDay = (prev.g - lw.g) / ((lw.ts - prev.ts) / DAY);
+            if (!(perDay > 0))
+                return null;
+            return lw.ts + Math.max(0, lw.g - targetG) / perDay * DAY;
+        }
+        const isoDay = ts => {
+            const d = new Date(ts);
+            return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+        };
         // 回傳 null 代表資料不夠（沒乾重／濕重、澆水後還沒秤過），就照原本的天數提醒
         function succStatus(p) {
             if (p.loc !== 'succ' || p.kind !== 'soil')
@@ -1989,6 +2010,17 @@
                 r = succRule(p);
             const fill = Math.max(0, Math.min(1, pct / 100));
             if (pct > r.pct) {
+                // 用最近的掉水速度預估哪天會降到門檻，到那天就先提醒秤重（不用等滿 WEIGH_STALE 天）
+                const eta = dryEta(ws, dry + (wet - dry) * r.pct / 100);
+                if (eta != null && dayDiff(eta, Date.now()) >= 0)
+                    return {
+                        st: 'due',
+                        word: '可能乾了',
+                        next: `預估已到 ${r.pct}%，秤一下確認`,
+                        fill,
+                        pct,
+                        score: 1.6
+                    };
                 if (daysSince(lw.ts) > WEIGH_STALE)
                     return {
                         st: 'due',
@@ -2000,7 +2032,7 @@
                     };
                 return {
                     st: 'ok',
-                    next: `含水降到 ${r.pct}% 以下`,
+                    next: eta != null ? `預估 ${mdOf(isoDay(eta))} 降到 ${r.pct}%` : `含水降到 ${r.pct}% 以下`,
                     fill,
                     pct,
                     score: 0.8 * (1 - fill)
