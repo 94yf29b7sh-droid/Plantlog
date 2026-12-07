@@ -2012,6 +2012,27 @@
             if (pct > r.pct) {
                 // 用最近的掉水速度預估哪天會降到門檻，到那天就先提醒秤重（不用等滿 WEIGH_STALE 天）
                 const eta = dryEta(ws, dry + (wet - dry) * r.pct / 100);
+                // 乾了還要再等的（龍舌蘭）：預估乾了只顯示綠字，從預估那天開始算等待天數，等完才變黃字提醒秤重
+                if (eta != null && r.wait && dayDiff(eta, Date.now()) >= 0) {
+                    const left = r.wait - dayDiff(eta, Date.now());
+                    if (left > 0)
+                        return {
+                            st: 'checked',
+                            word: '應該乾了',
+                            next: `預估 ${mdOf(isoDay(eta))} 已到 ${r.pct}%，${mdOf(isoDay(eta + r.wait * DAY))} 再秤一下確認`,
+                            fill,
+                            pct,
+                            score: 0.9
+                        };
+                    return {
+                        st: 'due',
+                        word: '該秤重',
+                        next: `預估乾了超過 ${r.wait} 天，秤一下確認就能澆`,
+                        fill,
+                        pct,
+                        score: 1.6
+                    };
+                }
                 if (eta != null && dayDiff(eta, Date.now()) >= 0)
                     return {
                         st: 'due',
@@ -2039,8 +2060,11 @@
                 };
             }
             // 已經乾了：從第一次秤到門檻以下那天開始算等待天數
-            const first = ws.find(w => pctOf(w.g) <= r.pct);
-            const left = r.wait - daysSince(first.ts);
+            const fi = ws.findIndex(w => pctOf(w.g) <= r.pct);
+            // 如果之前已經預估它更早就乾了，等待天數從預估那天開始算，不用因為比較晚秤而多等
+            const before = fi > 0 ? dryEta(ws.slice(0, fi), dry + (wet - dry) * r.pct / 100) : null;
+            const dryAt = before != null ? Math.min(before, ws[fi].ts) : ws[fi].ts;
+            const left = r.wait - daysSince(dryAt);
             if (left > 0)
                 return {
                     st: 'checked',
