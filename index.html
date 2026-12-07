@@ -1751,20 +1751,26 @@
             }
             $('#list').innerHTML = html;
         }
-        function rowHTML({p, st, d, due, fill: wfill, word}) {
+        function rowHTML({p, st, d, due, fill: wfill, word, pct}) {
             const a = primary(p);
             const iv = intervalOf(p);
-            // 多肉有秤重資料時，左邊的條顯示含水量；其他植物顯示離下次提醒還有多久
-            const fill = wfill != null ? wfill : st === 'none' || !due ? 0 : Math.max(0, 1 - d / due);
-            const big = d == null ? '—' : d === 0 ? '今天' : d;
-            const small = word ? word : d == null ? '還沒紀錄' : d === 0 ? `已${ACT[a]}` :
+            // 多肉有秤重資料時（byWeight）：左邊的條和右邊的大字都顯示含水量，澆水天數移到灰色小字
+            const byWeight = pct != null;
+            const fill = byWeight ? wfill : st === 'none' || !due ? 0 : Math.max(0, 1 - d / due);
+            const big = byWeight ? `${Math.max(0, Math.min(100, pct))}%` : d == null ? '—' : d === 0 ? '今天' : d;
+            const small = word ? word : byWeight ? '含水' : d == null ? '還沒紀錄' : d === 0 ? `已${ACT[a]}` :
             st === 'due' ? (p.loc === 'succ' && a === 'water' ? '該檢查' : DUE_WORD[a]) : st === 'late' ? `太久沒${ACT[a]}` : `天前${ACT[a]}`;
             const hot = word && st === 'due';
             const parts = p.name === KIND[p.kind] || p.loc === 'succ' ? [] : [KIND[p.kind]];
-            if (iv)
+            if (byWeight)
+                parts.push(`${rel(last(p.id, a))}${ACT[a]}`);
+            else if (iv)
                 parts.push((isAuto(p) ? '自動：' : '') + every(iv));
             let meta = parts.join('，');
-            if (p.kind === 'soil') {
+            if (byWeight) {
+                const wl = lastWeigh(p);
+                meta += `，${rel(wl.ts)}秤 ${wl.g}g${pct < 0 ? '，比乾重輕（可更新乾重）' : ''}`;
+            } else if (p.kind === 'soil') {
                 const c = last(p.id, 'check'),
                     w = last(p.id, 'water');
                 const wl = p.loc === 'succ' ? lastWeigh(p) : null;
@@ -1780,7 +1786,7 @@
                 <div class="gauge"><i style="height:${Math.round(fill * 100)}%"></i></div>
                 <button type="button" class="info" data-open="${p.id}">
                   <span class="txt"><span class="name">${esc(p.name)}${p.qty > 1 ? `<span class="qty">×${p.qty}</span>` : ''}</span><span class="meta">${meta}</span></span>
-                  <span class="days"><b class="${typeof big === 'string' ? 'word' : ''}">${big}</b><span${hot ? ' class="hot"' : ''}>${small}</span></span>
+                  <span class="days"><b class="${typeof big === 'string' && !byWeight ? 'word' : ''}">${big}</b><span${hot ? ' class="hot"' : ''}>${small}</span></span>
                 </button>
                 <div class="btns">
                   <button type="button" class="quick" data-log="${p.id}" data-act="${a}">${ACT[a]}</button>
@@ -1899,6 +1905,8 @@
         // 每種多肉的澆水門檻：含水降到 pct% 以下算乾，乾了之後再等 wait 天才提醒澆水。
         // 用植物名稱判斷種類；名稱對不到的多肉，一律用玉露的規則（10%、不用等）。
         // 新買的龍舌蘭如果名稱裡沒有下面這些字，要把名稱加進第一行。
+        // summer：夏季（SUMMER_MONTHS）休眠或半休眠時改用的規則，沒寫就整年一樣
+        const SUMMER_MONTHS = [6, 7, 8, 9];
         const SUCC_RULES = [{
                 re: /嚴龍|雷神|笹之雪|輝山|龍舌蘭/,
                 kind: '龍舌蘭',
@@ -1908,17 +1916,46 @@
                 re: /花肉肉|花月夜/,
                 kind: '花月夜',
                 pct: 5,
-                wait: 0
+                wait: 0,
+                summer: {
+                    pct: 5,
+                    wait: 3
+                }
             }];
         const SUCC_DEFAULT = {
             kind: '玉露',
             pct: 10,
-            wait: 0
+            wait: 0,
+            summer: {
+                pct: 5,
+                wait: 3
+            }
         };
-        const succRule = p => SUCC_RULES.find(r => r.re.test(p.name)) || SUCC_DEFAULT;
+        const isSummer = (ts = Date.now()) => SUMMER_MONTHS.includes(new Date(ts).getMonth() + 1);
+        const baseRule = p => SUCC_RULES.find(r => r.re.test(p.name)) || SUCC_DEFAULT;
+        // 現在這個季節要用的規則
+        function succRule(p) {
+            const r = baseRule(p);
+            return r.summer && isSummer() ? {
+                ...r,
+                ...r.summer
+            } : r;
+        }
         // 還沒乾的時候，最近一次秤重超過這麼多天，就提醒再秤一次（舊的數字不準）
         const WEIGH_STALE = 3;
         const ruleText2 = r => `含水 ${r.pct}% 以下${r.wait ? `再等 ${r.wait} 天` : ''}就提醒澆水`;
+        // 詳細頁顯示：現在用哪一條，有分季節的話也寫出另一季
+        function ruleLine(p) {
+            const r = baseRule(p);
+            if (!r.summer)
+                return `${r.kind}的規則：${ruleText2(r)}（整年一樣）`;
+            const s = {
+                ...r,
+                ...r.summer
+            };
+            return isSummer() ? `${r.kind}的規則（現在是夏季 6–9 月）：${ruleText2(s)}；其他月份：${ruleText2(r)}`
+            : `${r.kind}的規則：${ruleText2(r)}；夏季 6–9 月自動改成：${ruleText2(s)}`;
+        }
         function ruleHint(p, pct) {
             const r = succRule(p);
             if (pct > r.pct)
@@ -1958,12 +1995,14 @@
                         word: '該秤重',
                         next: '該秤重了',
                         fill,
+                        pct,
                         score: 1.5
                     };
                 return {
                     st: 'ok',
                     next: `含水降到 ${r.pct}% 以下`,
                     fill,
+                    pct,
                     score: 0.8 * (1 - fill)
                 };
             }
@@ -1976,6 +2015,7 @@
                     word: `已乾，再等 ${left} 天`,
                     next: `${left} 天後`,
                     fill,
+                    pct,
                     score: 0.9
                 };
             return {
@@ -1983,6 +2023,7 @@
                 word: '該澆水',
                 next: '現在',
                 fill,
+                pct,
                 score: 2
             };
         }
@@ -2096,7 +2137,7 @@
                 ${p.loc === 'succ' ? `
                 <h4>乾重／濕重</h4>
                 ${wgridHTML(p)}
-                <p class="meta">${succRule(p).kind}的規則：${ruleText2(succRule(p))}</p>
+                <p class="meta">${ruleLine(p)}</p>
                 ${(() => {
                     const wl = lastWeigh(p);
                     return wl ? `<p class="meta">澆水後最近一次：${rel(wl.ts)}秤 ${wl.g}g${pctText(p, wl.g)}</p>` : '';
