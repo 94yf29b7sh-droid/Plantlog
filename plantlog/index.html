@@ -492,6 +492,12 @@
         margin-top: 4px
     }
 
+    /* 多肉秤重後該澆水／該秤重：小字也變成黃色 */
+    .days span.hot {
+        color: var(--c);
+        font-weight: 600
+    }
+
     .btns {
         flex: none;
         align-self: center;
@@ -1410,6 +1416,14 @@
                     score: 1e6
                 };
             const d = daysSince(ts);
+            // 多肉有秤重資料時，改用含水量判斷（見下面「多肉：秤重判斷該不該澆」）
+            const sw = succStatus(p);
+            if (sw)
+                return {
+                    ...sw,
+                    d,
+                    due: null
+                };
             const iv = intervalOf(p);
             if (!iv)
                 return {
@@ -1737,13 +1751,15 @@
             }
             $('#list').innerHTML = html;
         }
-        function rowHTML({p, st, d, due}) {
+        function rowHTML({p, st, d, due, fill: wfill, word}) {
             const a = primary(p);
             const iv = intervalOf(p);
-            const fill = st === 'none' || !due ? 0 : Math.max(0, 1 - d / due);
+            // 多肉有秤重資料時，左邊的條顯示含水量；其他植物顯示離下次提醒還有多久
+            const fill = wfill != null ? wfill : st === 'none' || !due ? 0 : Math.max(0, 1 - d / due);
             const big = d == null ? '—' : d === 0 ? '今天' : d;
-            const small = d == null ? '還沒紀錄' : d === 0 ? `已${ACT[a]}` :
+            const small = word ? word : d == null ? '還沒紀錄' : d === 0 ? `已${ACT[a]}` :
             st === 'due' ? (p.loc === 'succ' && a === 'water' ? '該檢查' : DUE_WORD[a]) : st === 'late' ? `太久沒${ACT[a]}` : `天前${ACT[a]}`;
+            const hot = word && st === 'due';
             const parts = p.name === KIND[p.kind] || p.loc === 'succ' ? [] : [KIND[p.kind]];
             if (iv)
                 parts.push((isAuto(p) ? '自動：' : '') + every(iv));
@@ -1764,7 +1780,7 @@
                 <div class="gauge"><i style="height:${Math.round(fill * 100)}%"></i></div>
                 <button type="button" class="info" data-open="${p.id}">
                   <span class="txt"><span class="name">${esc(p.name)}${p.qty > 1 ? `<span class="qty">×${p.qty}</span>` : ''}</span><span class="meta">${meta}</span></span>
-                  <span class="days"><b class="${typeof big === 'string' ? 'word' : ''}">${big}</b><span>${small}</span></span>
+                  <span class="days"><b class="${typeof big === 'string' ? 'word' : ''}">${big}</b><span${hot ? ' class="hot"' : ''}>${small}</span></span>
                 </button>
                 <div class="btns">
                   <button type="button" class="quick" data-log="${p.id}" data-act="${a}">${ACT[a]}</button>
@@ -1858,7 +1874,7 @@
             : `含水約 ${pct}%，距離乾重還有 ${Math.round((now - dry) * 10) / 10}g。`;
             return {
                 pct,
-                text
+                text: text + (p.loc === 'succ' ? ruleHint(p, pct) : '')
             };
         }
 
@@ -1876,7 +1892,99 @@
         }
         function pctText(p, g) {
             const pct = weighInfo(p, g).pct;
-            return pct != null && pct >= 0 && pct <= 100 ? `，含水 ${pct}%` : '';
+            return pct == null ? '' : pct < 0 ? '，比乾重輕（可更新乾重）' : pct <= 100 ? `，含水 ${pct}%` : '';
+        }
+
+        /* ---------- 多肉：秤重判斷該不該澆 ---------- */
+        // 每種多肉的澆水門檻：含水降到 pct% 以下算乾，乾了之後再等 wait 天才提醒澆水。
+        // 用植物名稱判斷種類；名稱對不到的多肉，一律用玉露的規則（10%、不用等）。
+        // 新買的龍舌蘭如果名稱裡沒有下面這些字，要把名稱加進第一行。
+        const SUCC_RULES = [{
+                re: /嚴龍|雷神|笹之雪|輝山|龍舌蘭/,
+                kind: '龍舌蘭',
+                pct: 3,
+                wait: 2
+            }, {
+                re: /花肉肉|花月夜/,
+                kind: '花月夜',
+                pct: 5,
+                wait: 0
+            }];
+        const SUCC_DEFAULT = {
+            kind: '玉露',
+            pct: 10,
+            wait: 0
+        };
+        const succRule = p => SUCC_RULES.find(r => r.re.test(p.name)) || SUCC_DEFAULT;
+        // 還沒乾的時候，最近一次秤重超過這麼多天，就提醒再秤一次（舊的數字不準）
+        const WEIGH_STALE = 3;
+        const ruleText2 = r => `含水 ${r.pct}% 以下${r.wait ? `再等 ${r.wait} 天` : ''}就提醒澆水`;
+        function ruleHint(p, pct) {
+            const r = succRule(p);
+            if (pct > r.pct)
+                return '';
+            return r.wait ? `已到 ${r.pct}% 以下。${r.kind}乾了要再等 ${r.wait} 天，App 會從第一次秤到這裡的那天開始算。` : `已到 ${r.pct}% 以下，可以澆水了。`;
+        }
+        // 澆水後的每一次秤重（舊到新）
+        function weighsSinceWater(p) {
+            const w = last(p.id, 'water');
+            return S.logs.filter(l => l.pid === p.id && l.act === 'check' && WEIGH_RE.test(l.memo || '') && (w == null || l.ts > w))
+                .sort((a, b) => a.ts - b.ts)
+                .map(l => ({
+                    ts: l.ts,
+                    g: +WEIGH_RE.exec(l.memo)[1]
+                }));
+        }
+        // 回傳 null 代表資料不夠（沒乾重／濕重、澆水後還沒秤過），就照原本的天數提醒
+        function succStatus(p) {
+            if (p.loc !== 'succ' || p.kind !== 'soil')
+                return null;
+            const dry = wnum(p.dry),
+                wet = wnum(p.wet);
+            if (dry == null || wet == null || !(wet > dry))
+                return null;
+            const ws = weighsSinceWater(p);
+            if (!ws.length)
+                return null;
+            const pctOf = g => Math.round((g - dry) / (wet - dry) * 100);
+            const lw = ws[ws.length - 1],
+                pct = pctOf(lw.g),
+                r = succRule(p);
+            const fill = Math.max(0, Math.min(1, pct / 100));
+            if (pct > r.pct) {
+                if (daysSince(lw.ts) > WEIGH_STALE)
+                    return {
+                        st: 'due',
+                        word: '該秤重',
+                        next: '該秤重了',
+                        fill,
+                        score: 1.5
+                    };
+                return {
+                    st: 'ok',
+                    next: `含水降到 ${r.pct}% 以下`,
+                    fill,
+                    score: 0.8 * (1 - fill)
+                };
+            }
+            // 已經乾了：從第一次秤到門檻以下那天開始算等待天數
+            const first = ws.find(w => pctOf(w.g) <= r.pct);
+            const left = r.wait - daysSince(first.ts);
+            if (left > 0)
+                return {
+                    st: 'checked',
+                    word: `已乾，再等 ${left} 天`,
+                    next: `${left} 天後`,
+                    fill,
+                    score: 0.9
+                };
+            return {
+                st: 'due',
+                word: '該澆水',
+                next: '現在',
+                fill,
+                score: 2
+            };
         }
         // 濕重自動更新：澆水後 6～36 小時內第一次秤重（記檢查），就把那個重量當新的濕重。
         // 剛澆完盆底還在滴水，秤起來會偏重，所以 6 小時內秤的不算。
@@ -1951,6 +2059,8 @@
 
         function nextHTML(p) {
             const s = status(p);
+            if (s.next)
+                return `<li><span>下次提醒</span><span>${s.next}</span></li>`;
             if (s.due == null)
                 return '';
             const left = s.due - s.d;
@@ -1986,6 +2096,7 @@
                 ${p.loc === 'succ' ? `
                 <h4>乾重／濕重</h4>
                 ${wgridHTML(p)}
+                <p class="meta">${succRule(p).kind}的規則：${ruleText2(succRule(p))}</p>
                 ${(() => {
                     const wl = lastWeigh(p);
                     return wl ? `<p class="meta">澆水後最近一次：${rel(wl.ts)}秤 ${wl.g}g${pctText(p, wl.g)}</p>` : '';
