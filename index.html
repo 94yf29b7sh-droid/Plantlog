@@ -2278,7 +2278,8 @@
                 // 用最近的掉水速度預估哪天會降到門檻，到那天就先提醒秤重（不用等滿 WEIGH_STALE 天）
                 const eta = dryEta(ws, dry + (wet - dry) * r.pct / 100);
                 // 乾了還要再等的（龍舌蘭）：預估乾了只顯示綠字，從預估那天開始算等待天數，等完才變黃字提醒秤重
-                if (eta != null && r.wait && dayDiff(eta, Date.now()) >= 0) {
+                // 用實際時間比，不是用日期：預估今晚才乾，就不要白天一秤完就跳提醒
+                if (eta != null && r.wait && Date.now() >= eta) {
                     const left = r.wait - dayDiff(eta, Date.now());
                     if (left > 0)
                         return {
@@ -2298,7 +2299,7 @@
                         score: 1.6
                     };
                 }
-                if (eta != null && dayDiff(eta, Date.now()) >= 0)
+                if (eta != null && Date.now() >= eta)
                     return {
                         st: 'due',
                         word: '可能乾了',
