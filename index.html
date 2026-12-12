@@ -1072,6 +1072,7 @@
         const KIND = {
             soil: '土耕',
             water: '水耕',
+            tray: '腰水',
             air: '空氣鳳梨'
         };
         const LOC = {
@@ -1091,6 +1092,7 @@
         const FERT = {
             water: '易施肥',
             soil: '花寶2號（1:1000）',
+            tray: '花寶2號',
             air: ''
         };
         const defaultFert = kind => FERT[kind] ?? '';
@@ -1431,7 +1433,7 @@
 
         /* ---------- 計算 ---------- */
         const plantById = id => S.plants.find(p => p.id === id);
-        const primary = p => p.kind === 'water' ? 'change' : p.kind === 'air' ? 'mist' : 'water';
+        const primary = p => p.kind === 'water' || p.kind === 'tray' ? 'change' : p.kind === 'air' ? 'mist' : 'water';
         const actionsOf = p => [primary(p), 'fert', 'prune', ...(p.kind === 'soil' ? ['check'] : [])];
         const sod = ts => {
             const d = new Date(ts);
@@ -2516,7 +2518,7 @@
                     <label>數量<input id="fQty" type="number" min="1" inputmode="numeric" value="${p.qty}"></label>
                   </div>
                   <label>種法<select id="fKind">${opt(KIND, p.kind)}</select>
-                    <small>土耕記「澆水」，水耕記「換水」，空氣鳳梨記「噴水」。</small></label>
+                    <small>土耕記「澆水」，水耕和腰水記「換水」，空氣鳳梨記「噴水」。</small></label>
                   <label>肥料<input id="fFert" value="${esc(p.fert ?? '')}" list="fertList" maxlength="40" autocomplete="off" placeholder="例如：花寶2號">
                     <small>只寫肥料名稱，濃度在下面選。</small></label>
                   <datalist id="fertList"><option value="花寶2號"><option value="易施肥"></datalist>
