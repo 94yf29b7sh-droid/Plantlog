@@ -623,12 +623,51 @@
 
     .wxline {
         margin: 14px 0 0;
-        font-size: 13px;
-        color: var(--muted)
+        font-size: 16px;
+        color: var(--ink)
     }
 
-    .wxline a {
-        color: inherit
+    .wxline b {
+        font-family: var(--num);
+        font-size: 20px
+    }
+
+    .wxline small {
+        display: block;
+        margin-top: 2px;
+        font-size: 14px;
+        color: var(--water)
+    }
+
+    .cold.heat {
+        background: #FBEFD9
+    }
+
+    .heat ul {
+        margin: 0;
+        padding-left: 18px;
+        font-size: 15px;
+        line-height: 1.5
+    }
+
+    .heat li b {
+        display: inline;
+        font-size: inherit;
+        margin: 0
+    }
+
+    .heat li + li {
+        margin-top: 6px
+    }
+
+    @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) .cold.heat {
+            background: #3A3020
+        }
+    }
+
+    :root[data-theme="dark"] .cold.heat {
+        background: #3A3020
     }
 
     .cold {
@@ -1912,7 +1951,7 @@
         const WINDOW_T = 12; // 今晚低於這個溫度：提醒早上窗戶開小一點
         const WX_KEY = 'plantlog.wx',
             MOVED_KEY = 'plantlog.moved';
-        const WX_URL = 'https://api.open-meteo.com/v1/forecast?latitude=24.15&longitude=120.67&daily=temperature_2m_min&timezone=Asia%2FTaipei&forecast_days=6';
+        const WX_URL = 'https://api.open-meteo.com/v1/forecast?latitude=24.15&longitude=120.67&daily=temperature_2m_min,temperature_2m_max&timezone=Asia%2FTaipei&forecast_days=6';
         let wx = readJSON(WX_KEY, null);
         let moved = readJSON(MOVED_KEY, {}); // 已搬進室內的植物（只存在這支手機）
         let cold = null;
@@ -1925,7 +1964,7 @@
             return i < 0 || wx.min[i] == null ? null : Math.round(wx.min[i]);
         }
         async function loadWx(force) {
-            if (loadWx.busy || (!force && wx && Date.now() - wx.at < 3 * 3600e3))
+            if (loadWx.busy || (!force && wx && wx.max && Date.now() - wx.at < 3 * 3600e3))
                 return;
             loadWx.busy = true;
             try {
@@ -1934,7 +1973,8 @@
                     wx = {
                         at: Date.now(),
                         time: j.daily.time,
-                        min: j.daily.temperature_2m_min
+                        min: j.daily.temperature_2m_min,
+                        max: j.daily.temperature_2m_max
                     };
                     writeJSON(WX_KEY, wx);
                     refresh();
@@ -1971,15 +2011,72 @@
                 noWater: t0 < NO_WATER || (t1 != null && t1 < NO_WATER)
             };
         }
-        function wxLine() {
-            if (nightMin(0) == null)
+        // 第 n 天的最高溫（0＝今天）
+        function dayMax(n) {
+            if (!wx || !wx.max)
+                return null;
+            const i = wx.time.indexOf(isoDay(Date.now() + n * DAY));
+            return i < 0 || wx.max[i] == null ? null : Math.round(wx.max[i]);
+        }
+        // 下午 3 點以後，看的是明天（前一晚先準備遮陰）
+        const afternoon = () => new Date().getHours() >= 15;
+
+        /* ---------- 高溫提醒：照〈夏季照顧清單〉分組；只提醒室外、多肉分頁的植物 ---------- */
+        const HEAT_WARN = 35,
+            HEAT_MOVE = 38;
+        const HEAT_GROUPS = [{
+                label: '休眠組',
+                re: /玉露|櫻水晶|十二之卷|花肉肉|花月夜/,
+                tip: '中午前後要完全遮陰；要澆等傍晚，沿盆邊少量澆',
+                move: '暫時搬進室內陰涼處，遠離加濕器'
+            }, {
+                label: '斑葉組',
+                re: /白斑龜背芋|琴葉榕|黃金葛|雷神|緋牡丹|仙人掌/,
+                tip: '中午遮光，防止曬傷；水耕的容器不要曬到太陽'
+            }, {
+                label: '香葉天竺葵',
+                re: /天竺葵/,
+                tip: '保持通風，土乾透再澆'
+            }];
+        function heatHTML() {
+            const n = afternoon() ? 1 : 0,
+                t = dayMax(n);
+            if (t == null || t < HEAT_WARN)
                 return '';
+            const outs = S.plants.filter(p => p.loc !== 'in');
+            const lines = HEAT_GROUPS.map(g => ({
+                g,
+                ps: outs.filter(p => g.re.test(p.name))
+            })).filter(x => x.ps.length).map(({g, ps}) => {
+                // 分組的列出這組有哪些植物；單一植物（香葉天竺葵）就不用
+                const names = g.label.endsWith('組') ? `（${ps.map(p => esc(p.name)).join('、')}）` : '';
+                return `<li><b>${g.label}</b>${names}：${g.tip}${t >= HEAT_MOVE && g.move ? `。<b>${g.move}</b>` : ''}</li>`;
+            });
+            if (!lines.length)
+                return '';
+            return `<div class="cold heat"><b>${n ? '明天' : '今天'}最高 ${t}°C，請注意</b><ul>${lines.join('')}</ul></div>`;
+        }
+        // 首頁一行：今天最高、今晚最低；接下來 3 晚有更冷、而且會讓植物要搬的，再多提醒一行
+        function wxLine() {
+            const lo = nightMin(0);
+            if (lo == null)
+                return '';
+            const pm = afternoon(),
+                hi = dayMax(pm ? 1 : 0);
+            const parts = [`今晚最低 <b>${lo}°</b>`];
+            if (hi != null)
+                parts[pm ? 'push' : 'unshift'](`${pm ? '明天' : '今天'}最高 <b>${hi}°</b>`);
+            const tmax = Math.max(0, ...S.plants.map(p => coldRule(p)).filter(Boolean).map(r => r.t));
             const base = Date.now() - 5 * 3600e3;
-            const ns = [0, 1, 2, 3].map(n => ({
-                n,
-                t: nightMin(n)
-            })).filter(x => x.t != null);
-            return `<p class="wxline">台中夜間低溫：${ns.map(x => `${x.n ? `週${'日一二三四五六'[new Date(base + x.n * DAY).getDay()]}晚` : '今晚'} ${x.t}°`).join('・')}　<a href="https://open-meteo.com/" target="_blank" rel="noopener">天氣：Open-Meteo</a></p>`;
+            let ahead = '';
+            for (let k = 1; k <= 3; k++) {
+                const t = nightMin(k);
+                if (t != null && t < tmax && t < lo) {
+                    ahead = `<small>週${'日一二三四五六'[new Date(base + k * DAY).getDay()]}晚會降到 ${t}°，留意搬進室內</small>`;
+                    break;
+                }
+            }
+            return `<p class="wxline">${parts.join('　')}${ahead}</p>`;
         }
         function coldHTML() {
             const c = cold;
@@ -2073,7 +2170,7 @@
             });
 
             const groups = filter === 'fert' ? [] : [filter];
-            let html = filter === 'fert' ? fertHTML() : wxLine() + coldHTML();
+            let html = filter === 'fert' ? fertHTML() : wxLine() + heatHTML() + coldHTML();
             if (filter !== 'fert' && fAlert)
                 html += `<button type="button" class="banner fert" data-filter="fert">${roundLabel(fr)} 施肥日：還有 ${fst.left} 盆，點這裡看</button>`;
             html += groups.map(loc => {
@@ -2924,6 +3021,7 @@
                 <p class="meta">戳了土還濕（多肉是秤了還比乾重重）就按「檢查」，會延後間隔的三分之一再提醒（至少 1 天，例如 5 天的植物延 2 天）。之後真的澆水，實際間隔會算進自動天數。</p>
                 <p class="meta">多肉濕重：澆水後 6～36 小時內第一次秤重，會自動存成新的濕重（剛澆完還在滴水，秤起來會偏重，所以不算）。濕重格子也可以自己改。</p>
                 <p class="meta">施肥：每月第一個週六是施肥日，前兩天開始在最上面提醒。哪些植物要施、用什麼濃度，看「施肥」分頁。</p>
+                <p class="meta">溫度提醒：每次打開 App 抓台中的天氣預報（下午 3 點後看明天）。夜間低溫低於植物的怕冷溫度，會提醒搬進室內；最高溫 ${HEAT_WARN}°C 以上提醒遮陰，${HEAT_MOVE}°C 以上提醒休眠組搬進室內。天氣資料來自 <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>（CC BY 4.0）。</p>
                 <p class="meta">目前共 ${S.plants.length} 項植物、${S.logs.length} 筆紀錄。</p>
                 <p class="meta">目前網址：${esc(location.origin + location.pathname)}</p>
               `);
