@@ -2173,7 +2173,9 @@
         // 用植物名稱判斷種類；名稱對不到的多肉，一律用玉露的規則（10%、不用等）。
         // 新買的龍舌蘭如果名稱裡沒有下面這些字，要把名稱加進第一行。
         // summer：夏季（SUMMER_MONTHS）休眠或半休眠時改用的規則，沒寫就整年一樣
+        // winter：冬季（WINTER_MONTHS）改用的規則，沒寫就跟平常一樣
         const SUMMER_MONTHS = [6, 7, 8, 9];
+        const WINTER_MONTHS = [12, 1, 2];
         const SUCC_RULES = [{
                 re: /嚴龍|雷神|笹之雪|輝山|龍舌蘭/,
                 kind: '龍舌蘭',
@@ -2188,6 +2190,16 @@
                 summer: {
                     pct: 5,
                     wait: 3
+                }
+            }, {
+                // 緋牡丹錦（仙人掌）：乾透才澆；冬季 12–2 月乾透後再等 4 天
+                re: /緋牡丹|牡丹玉|仙人掌/,
+                kind: '仙人掌',
+                pct: 3,
+                wait: 0,
+                winter: {
+                    pct: 3,
+                    wait: 4
                 }
             }, {
                 re: /花肉肉|花月夜/,
@@ -2209,14 +2221,22 @@
             }
         };
         const isSummer = (ts = Date.now()) => SUMMER_MONTHS.includes(new Date(ts).getMonth() + 1);
+        const isWinter = (ts = Date.now()) => WINTER_MONTHS.includes(new Date(ts).getMonth() + 1);
         const baseRule = p => SUCC_RULES.find(r => r.re.test(p.name)) || SUCC_DEFAULT;
         // 現在這個季節要用的規則
         function succRule(p) {
             const r = baseRule(p);
-            return r.summer && isSummer() ? {
-                ...r,
-                ...r.summer
-            } : r;
+            if (r.summer && isSummer())
+                return {
+                    ...r,
+                    ...r.summer
+                };
+            if (r.winter && isWinter())
+                return {
+                    ...r,
+                    ...r.winter
+                };
+            return r;
         }
         // 還沒乾的時候，最近一次秤重超過這麼多天，就提醒再秤一次（舊的數字不準）
         const WEIGH_STALE = 3;
@@ -2224,6 +2244,14 @@
         // 詳細頁顯示：現在用哪一條，有分季節的話也寫出另一季
         function ruleLine(p) {
             const r = baseRule(p);
+            if (r.winter) {
+                const w = {
+                    ...r,
+                    ...r.winter
+                };
+                return isWinter() ? `${r.kind}的規則（現在是冬季 12–2 月）：${ruleText2(w)}；其他月份：${ruleText2(r)}`
+                : `${r.kind}的規則：${ruleText2(r)}；冬季 12–2 月自動改成：${ruleText2(w)}`;
+            }
             if (!r.summer)
                 return `${r.kind}的規則：${ruleText2(r)}（整年一樣）`;
             const s = {
