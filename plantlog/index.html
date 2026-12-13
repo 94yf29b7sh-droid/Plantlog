@@ -621,6 +621,77 @@
         font-size: 14px
     }
 
+    .wxline {
+        margin: 14px 0 0;
+        font-size: 13px;
+        color: var(--muted)
+    }
+
+    .wxline a {
+        color: inherit
+    }
+
+    .cold {
+        margin-top: 14px;
+        padding: 14px;
+        border-radius: 14px;
+        background: var(--water-soft);
+        color: var(--ink)
+    }
+
+    .cold.back {
+        background: var(--surface);
+        border: 1px solid var(--line)
+    }
+
+    .cold b {
+        display: block;
+        font-size: 16px;
+        margin-bottom: 10px
+    }
+
+    .cold .meta {
+        margin: 8px 0 0
+    }
+
+    .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px
+    }
+
+    .chip {
+        border: 1px solid var(--water);
+        background: var(--surface);
+        color: var(--water);
+        border-radius: 999px;
+        padding: 7px 12px;
+        font-size: 15px;
+        cursor: pointer
+    }
+
+    .chip small {
+        margin-left: 4px;
+        font-size: 12px;
+        opacity: .7
+    }
+
+    .chip.on {
+        background: var(--water);
+        color: #fff
+    }
+
+    .cold .btn.small {
+        margin-top: 10px
+    }
+
+    .tips {
+        margin: 10px 0 0;
+        padding-left: 18px;
+        font-size: 14px;
+        color: var(--muted)
+    }
+
     .toast {
         position: fixed;
         z-index: 30;
@@ -1480,7 +1551,20 @@
         const dayDiff = (a, b) => Math.round((sod(b) - sod(a)) / DAY);
         // 狀態：ok 還不用管（綠）、checked 檢查過還濕、等下次再看（綠）
         //       due 該去戳竹籤了（黃）、late 超過太久沒澆也沒檢查（紅）
+        // 寒流前後：室外、多肉該澆水的，先改成「寒流別澆」，不算進該看看
         function status(p) {
+            const s = statusBase(p);
+            if (cold && cold.noWater && p.loc !== 'in' && primary(p) === 'water' && !moved[p.id] && (s.st === 'due' || s.st === 'late'))
+                return {
+                    ...s,
+                    st: 'checked',
+                    word: '寒流別澆',
+                    next: '寒流要來或還沒走，回暖再澆',
+                    score: -0.5
+                };
+            return s;
+        }
+        function statusBase(p) {
             const ts = last(p.id, primary(p));
             if (ts == null)
                 return {
@@ -1795,11 +1879,173 @@
         }
 
         /* ---------- 主畫面 ---------- */
+        /* ---------- 低溫提醒：台中夜間低溫預報（Open-Meteo，免費、不用金鑰） ---------- */
+        // 每株怕冷的溫度照專案裡的〈冬季怕冷清單〉，用植物名稱對應；只提醒室外、多肉分頁的植物（室內的不用搬）
+        // 新增怕冷的植物：名稱沒有對到下面的字，就把名稱加進對應溫度那一行
+        // day：需要光的，只在晚上搬進來，白天（早上 5 點到下午 3 點）就提醒搬回陽台曬太陽
+        // 其他的搬進來就待整波寒流，等最低溫回到 BACK_OUT 以上才搬出去
+        const COLD_RULES = [{
+                re: /粗肋草|鉑金蔓綠絨|Birkin|金塊蔓綠絨|白斑龜背芋/,
+                t: 12
+            }, {
+                re: /小豆樹|嫣紅蔓/,
+                t: 12,
+                day: true
+            }, {
+                re: /琴葉榕/,
+                t: 10,
+                day: true
+            }, {
+                re: /麒麟花/,
+                t: 8,
+                day: true
+            }, {
+                re: /黃金葛|綠葉龜背芋/,
+                t: 8
+            }, {
+                re: /鹿角蕨|花肉肉|花月夜|天竺葵|緋牡丹|仙人掌|玉露|櫻水晶|十二之卷/,
+                t: 5
+            }, {
+                re: /嚴龍|雷神|笹之雪|輝山|龍舌蘭/,
+                t: 3
+            }];
+        const BACK_OUT = 14; // 一般植物：今晚最低溫回到幾度以上，才提醒搬回室外
+        const NO_WATER = 10; // 今晚或明晚低於這個溫度：室外、多肉的澆水提醒先暫停
+        const WINDOW_T = 12; // 今晚低於這個溫度：提醒早上窗戶開小一點
+        const WX_KEY = 'plantlog.wx',
+            MOVED_KEY = 'plantlog.moved';
+        const WX_URL = 'https://api.open-meteo.com/v1/forecast?latitude=24.15&longitude=120.67&daily=temperature_2m_min&timezone=Asia%2FTaipei&forecast_days=6';
+        let wx = readJSON(WX_KEY, null);
+        let moved = readJSON(MOVED_KEY, {}); // 已搬進室內的植物（只存在這支手機）
+        let cold = null;
+        const coldRule = p => p.loc === 'in' ? null : COLD_RULES.find(r => r.re.test(p.name)) || null;
+        // 第 n 個晚上的最低溫（0＝今晚，看的是隔天清晨的最低溫）；凌晨 5 點前還算前一晚
+        function nightMin(n) {
+            if (!wx || !wx.time)
+                return null;
+            const i = wx.time.indexOf(isoDay(Date.now() - 5 * 3600e3 + (n + 1) * DAY));
+            return i < 0 || wx.min[i] == null ? null : Math.round(wx.min[i]);
+        }
+        async function loadWx(force) {
+            if (loadWx.busy || (!force && wx && Date.now() - wx.at < 3 * 3600e3))
+                return;
+            loadWx.busy = true;
+            try {
+                const j = await (await fetch(WX_URL)).json();
+                if (j.daily && Array.isArray(j.daily.time)) {
+                    wx = {
+                        at: Date.now(),
+                        time: j.daily.time,
+                        min: j.daily.temperature_2m_min
+                    };
+                    writeJSON(WX_KEY, wx);
+                    refresh();
+                }
+            } catch (e) {} finally {
+                loadWx.busy = false;
+            }
+        }
+        function coldInfo() {
+            const t0 = nightMin(0);
+            if (t0 == null)
+                return null;
+            const t1 = nightMin(1);
+            for (const id in moved)
+                if (!plantById(id))
+                    delete moved[id];
+            const ps = S.plants.map(p => ({
+                p,
+                r: coldRule(p)
+            })).filter(x => x.r);
+            const h = new Date().getHours(),
+                daytime = h >= 5 && h < 15;
+            const bring = ps.filter(x => t0 < x.r.t && !(x.r.day && daytime));
+            const back = ps.filter(x => moved[x.p.id] && t0 >= (x.r.day ? x.r.t : BACK_OUT));
+            const outing = ps.filter(x => moved[x.p.id] && x.r.day && daytime && t0 < x.r.t);
+            const stay = ps.filter(x => moved[x.p.id] && !bring.includes(x) && !back.includes(x) && !outing.includes(x));
+            return {
+                t0,
+                t1,
+                bring,
+                back,
+                outing,
+                stay,
+                noWater: t0 < NO_WATER || (t1 != null && t1 < NO_WATER)
+            };
+        }
+        function wxLine() {
+            if (nightMin(0) == null)
+                return '';
+            const base = Date.now() - 5 * 3600e3;
+            const ns = [0, 1, 2, 3].map(n => ({
+                n,
+                t: nightMin(n)
+            })).filter(x => x.t != null);
+            return `<p class="wxline">台中夜間低溫：${ns.map(x => `${x.n ? `週${'日一二三四五六'[new Date(base + x.n * DAY).getDay()]}晚` : '今晚'} ${x.t}°`).join('・')}　<a href="https://open-meteo.com/" target="_blank" rel="noopener">天氣：Open-Meteo</a></p>`;
+        }
+        function coldHTML() {
+            const c = cold;
+            if (!c)
+                return '';
+            const nm = x => esc(x.p.name);
+            let h = '';
+            if (c.bring.length) {
+                const left = c.bring.filter(x => !moved[x.p.id]).length;
+                h += `<div class="cold"><b>今晚最低 ${c.t0}°C，${left ? '傍晚要搬進室內' : '都搬進來了'}</b>
+                  <div class="chips">${c.bring.map(x => `<button type="button" class="chip${moved[x.p.id] ? ' on' : ''}" data-move="${x.p.id}">${moved[x.p.id] ? '✓ ' : ''}${nm(x)}<small>${x.r.t}°</small></button>`).join('')}</div>
+                  ${left > 1 ? '<button type="button" class="btn small" data-move-all="in">全部都搬好了</button>' : ''}
+                  <p class="meta">搬好點一下打勾；小字是它低於幾度要搬</p></div>`;
+            }
+            if (c.outing.length)
+                h += `<div class="cold back"><b>白天搬回陽台曬太陽</b>
+                  <div class="chips">${c.outing.map(x => `<button type="button" class="chip" data-move="${x.p.id}">${nm(x)}</button>`).join('')}</div>
+                  ${c.outing.length > 1 ? '<button type="button" class="btn small" data-move-all="day">全部都搬出去了</button>' : ''}
+                  <p class="meta">今晚 ${c.t0}°C，傍晚會再提醒搬進來；放陽台靠牆避風的位置</p></div>`;
+            if (c.back.length)
+                h += `<div class="cold back"><b>今晚 ${c.t0}°C，可以搬回室外了</b>
+                  <div class="chips">${c.back.map(x => `<button type="button" class="chip" data-move="${x.p.id}">${nm(x)}</button>`).join('')}</div>
+                  ${c.back.length > 1 ? '<button type="button" class="btn small" data-move-all="out">全部都搬回去了</button>' : ''}
+                  <p class="meta">搬回去點一下就會從這裡消失</p></div>`;
+            const tips = [];
+            if (c.stay.length)
+                tips.push(`還在室內：${c.stay.map(nm).join('、')}（今晚最低溫回到 ${BACK_OUT}°C 以上再搬出去）`);
+            if (c.noWater)
+                tips.push('寒流要來或還沒走：室外和多肉先不要澆水');
+            if (c.t0 < WINDOW_T)
+                tips.push('明天早上窗戶開小一點，室內觀音蓮、竹芋怕冷風');
+            return h + (tips.length ? `<ul class="tips">${tips.map(t => `<li>${t}</li>`).join('')}</ul>` : '');
+        }
+        function toggleMove(pid) {
+            if (moved[pid])
+                delete moved[pid];
+            else
+                moved[pid] = Date.now();
+            writeJSON(MOVED_KEY, moved);
+            refresh();
+        }
+        function moveAll(dir) {
+            if (!cold)
+                return;
+            if (dir === 'in')
+                cold.bring.forEach(x => moved[x.p.id] = moved[x.p.id] || Date.now());
+            else
+                (dir === 'day' ? cold.outing : cold.back).forEach(x => delete moved[x.p.id]);
+            writeJSON(MOVED_KEY, moved);
+            refresh();
+        }
+        function coldMeta(p) {
+            const r = coldRule(p);
+            if (!r)
+                return '';
+            return `<div class="meta">怕冷：今晚低於 ${r.t}°C 要搬進室內${r.day ? '，只有晚上搬進來，白天搬回陽台曬太陽' : `，最低溫回到 ${BACK_OUT}°C 以上再搬出去`}${moved[p.id] ? '（現在在室內）' : ''}</div>`;
+        }
+
         function render() {
             if (typingIn('#list')) {
                 pending = true;
                 return;
             }
+            cold = coldInfo();
             const now = new Date();
             $('#date').textContent = `${now.getMonth() + 1}月${now.getDate()}日 星期${'日一二三四五六'[now.getDay()]}`;
             const all = S.plants.map(status);
@@ -1829,7 +2075,7 @@
             });
 
             const groups = filter === 'fert' ? [] : [filter];
-            let html = filter === 'fert' ? fertHTML() : '';
+            let html = filter === 'fert' ? fertHTML() : wxLine() + coldHTML();
             if (filter !== 'fert' && fAlert)
                 html += `<button type="button" class="banner fert" data-filter="fert">${roundLabel(fr)} 施肥日：還有 ${fst.left} 盆，點這裡看</button>`;
             html += groups.map(loc => {
@@ -2494,7 +2740,7 @@
                   <div class="meta">施肥：${RATIO[p.fr] ? `${esc(fertName(p))} ${ruleText(p)}${(() => {
                       const n = nextFertOf(p);
                       return n ? `；下次 ${roundLabel(n.r)}${n.plan.winter ? `（${RATIO[n.plan.ratio]}）` : ''}` : '';
-                  })()}` : (p.fert ? esc(p.fert) + '，還沒設定施肥規則' : '不施肥')}</div></div>
+                  })()}` : (p.fert ? esc(p.fert) + '，還沒設定施肥規則' : '不施肥')}</div>${coldMeta(p)}</div>
                   <button type="button" class="btn small" data-edit="${p.id}">編輯</button>
                 </div>
                 ${p.note ? `<p class="note">${esc(p.note)}</p>` : ''}
@@ -2793,6 +3039,10 @@
                 } catch (_) {}
                 render();
             }
+            else if (d.move)
+                toggleMove(d.move);
+            else if (d.moveAll)
+                moveAll(d.moveAll);
             else if (t.id === 'settingsBtn')
                 settingsSheet();
             else if (d.open)
@@ -2937,6 +3187,7 @@
         document.addEventListener('visibilitychange', () => {
             if (!document.hidden) {
                 refresh();
+                loadWx();
                 if (cfg)
                     runSync();
             }
@@ -2948,6 +3199,7 @@
 
         render();
         renderSync();
+        loadWx();
         if (cfg)
             runSync();
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
