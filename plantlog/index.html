@@ -1883,33 +1883,31 @@
         // 每株怕冷的溫度照專案裡的〈冬季怕冷清單〉，用植物名稱對應；只提醒室外、多肉分頁的植物（室內的不用搬）
         // 新增怕冷的植物：名稱沒有對到下面的字，就把名稱加進對應溫度那一行
         // day：需要光的，只在晚上搬進來，白天（早上 5 點到下午 3 點）就提醒搬回陽台曬太陽
-        // 其他的搬進來就待整波寒流，等最低溫回到 BACK_OUT 以上才搬出去
+        // 其他的搬進來就待整波寒流，等今晚低溫回到「自己的門檻＋BACK_MARGIN」以上才搬出去
+        // kind：只對這種種法的植物（例如水耕的白斑黃金葛比土耕的怕冷）
         const COLD_RULES = [{
                 re: /粗肋草|鉑金蔓綠絨|Birkin|金塊蔓綠絨|白斑龜背芋/,
-                t: 12
+                t: 10
             }, {
-                re: /小豆樹|嫣紅蔓/,
-                t: 12,
-                day: true
-            }, {
-                re: /琴葉榕/,
+                re: /小豆樹|嫣紅蔓|琴葉榕/,
                 t: 10,
                 day: true
             }, {
-                re: /麒麟花/,
-                t: 8,
-                day: true
-            }, {
-                re: /黃金葛|綠葉龜背芋/,
+                re: /白斑黃金葛/,
+                kind: 'water',
                 t: 8
             }, {
-                re: /鹿角蕨|花肉肉|花月夜|天竺葵|緋牡丹|仙人掌|玉露|櫻水晶|十二之卷/,
+                re: /麒麟花/,
+                t: 5,
+                day: true
+            }, {
+                re: /黃金葛|綠葉龜背芋|鹿角蕨|花肉肉|花月夜|天竺葵|緋牡丹|仙人掌|玉露|櫻水晶|十二之卷/,
                 t: 5
             }, {
                 re: /嚴龍|雷神|笹之雪|輝山|龍舌蘭/,
                 t: 3
             }];
-        const BACK_OUT = 14; // 一般植物：今晚最低溫回到幾度以上，才提醒搬回室外
+        const BACK_MARGIN = 2; // 整波寒流的植物：今晚最低溫回到「自己的門檻＋這麼多度」以上，才提醒搬回室外
         const NO_WATER = 10; // 今晚或明晚低於這個溫度：室外、多肉的澆水提醒先暫停
         const WINDOW_T = 12; // 今晚低於這個溫度：提醒早上窗戶開小一點
         const WX_KEY = 'plantlog.wx',
@@ -1918,7 +1916,7 @@
         let wx = readJSON(WX_KEY, null);
         let moved = readJSON(MOVED_KEY, {}); // 已搬進室內的植物（只存在這支手機）
         let cold = null;
-        const coldRule = p => p.loc === 'in' ? null : COLD_RULES.find(r => r.re.test(p.name)) || null;
+        const coldRule = p => p.loc === 'in' ? null : COLD_RULES.find(r => r.re.test(p.name) && (!r.kind || r.kind === p.kind)) || null;
         // 第 n 個晚上的最低溫（0＝今晚，看的是隔天清晨的最低溫）；凌晨 5 點前還算前一晚
         function nightMin(n) {
             if (!wx || !wx.time)
@@ -1960,7 +1958,7 @@
             const h = new Date().getHours(),
                 daytime = h >= 5 && h < 15;
             const bring = ps.filter(x => t0 < x.r.t && !(x.r.day && daytime));
-            const back = ps.filter(x => moved[x.p.id] && t0 >= (x.r.day ? x.r.t : BACK_OUT));
+            const back = ps.filter(x => moved[x.p.id] && t0 >= x.r.t + (x.r.day ? 0 : BACK_MARGIN));
             const outing = ps.filter(x => moved[x.p.id] && x.r.day && daytime && t0 < x.r.t);
             const stay = ps.filter(x => moved[x.p.id] && !bring.includes(x) && !back.includes(x) && !outing.includes(x));
             return {
@@ -2008,7 +2006,7 @@
                   <p class="meta">搬回去點一下就會從這裡消失</p></div>`;
             const tips = [];
             if (c.stay.length)
-                tips.push(`還在室內：${c.stay.map(nm).join('、')}（今晚最低溫回到 ${BACK_OUT}°C 以上再搬出去）`);
+                tips.push(`還在室內：${c.stay.map(x => `${nm(x)}（${x.r.t + BACK_MARGIN}°）`).join('、')}；括號是今晚低溫回到幾度再搬出去`);
             if (c.noWater)
                 tips.push('寒流要來或還沒走：室外和多肉先不要澆水');
             if (c.t0 < WINDOW_T)
@@ -2037,7 +2035,7 @@
             const r = coldRule(p);
             if (!r)
                 return '';
-            return `<div class="meta">怕冷：今晚低於 ${r.t}°C 要搬進室內${r.day ? '，只有晚上搬進來，白天搬回陽台曬太陽' : `，最低溫回到 ${BACK_OUT}°C 以上再搬出去`}${moved[p.id] ? '（現在在室內）' : ''}</div>`;
+            return `<div class="meta">怕冷：今晚低於 ${r.t}°C 要搬進室內${r.day ? '，只有晚上搬進來，白天搬回陽台曬太陽' : `，今晚低溫回到 ${r.t + BACK_MARGIN}°C 以上再搬出去`}${moved[p.id] ? '（現在在室內）' : ''}</div>`;
         }
 
         function render() {
