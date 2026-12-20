@@ -2137,7 +2137,8 @@
                   <p class="meta">搬回去點一下就會從這裡消失</p></div>`;
             const tips = [];
             if (c.stay.length)
-                tips.push(`還在室內：${c.stay.map(x => `${nm(x)}（${backT(x.r)}°${x.r.day ? `，白天最高 ${DAY_OK}° 以上會提醒白天搬出去曬` : ''}）`).join('、')}；括號是晚上最低溫連 ${BACK_NIGHTS} 晚都回到幾度以上，才會提醒搬回室外`);
+                // 規則寫在植物詳細頁的「怕冷」那行，首頁只列名字
+                tips.push(`還在室內：${c.stay.map(nm).join('、')}`);
             if (c.noWater)
                 tips.push('寒流要來或還沒走：室外和多肉先不要澆水');
             if (c.t0 < WINDOW_T)
