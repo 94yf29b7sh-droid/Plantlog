@@ -1924,13 +1924,16 @@
         // day：需要光的，只在晚上搬進來，白天（早上 5 點到下午 3 點）就提醒搬回陽台曬太陽
         // 其他的搬進來就待整波寒流，等今晚低溫回到「自己的門檻＋BACK_MARGIN」以上才搬出去
         // kind：只對這種種法的植物（例如水耕的白斑黃金葛比土耕的怕冷）
+        // back：搬進來之後，晚上最低溫要連 BACK_NIGHTS 晚到這個溫度才提醒搬回室外；沒寫就是「門檻＋BACK_MARGIN」（2026/12/21 10°C 組改成 14°C）
         const COLD_RULES = [{
                 re: /粗肋草|鉑金蔓綠絨|Birkin|金塊蔓綠絨|白斑龜背芋/,
-                t: 10
+                t: 10,
+                back: 14
             }, {
                 re: /小豆樹|嫣紅蔓|琴葉榕/,
                 t: 10,
-                day: true
+                day: true,
+                back: 14
             }, {
                 re: /白斑黃金葛/,
                 kind: 'water',
@@ -1946,7 +1949,10 @@
                 re: /嚴龍|雷神|笹之雪|輝山|龍舌蘭/,
                 t: 3
             }];
-        const BACK_MARGIN = 2; // 整波寒流的植物：今晚最低溫回到「自己的門檻＋這麼多度」以上，才提醒搬回室外
+        const BACK_MARGIN = 2; // 搬進室內的植物：晚上最低溫回到「自己的門檻＋這麼多度」以上，才提醒搬回室外（規則有寫 back 的照 back）
+        const backT = r => r.back != null ? r.back : r.t + BACK_MARGIN;
+        const BACK_NIGHTS = 3; // 要連續這麼多晚（今晚起算）都達標才提醒搬回去，避免搬出去兩天又要搬回來
+        const DAY_OK = 18; // 「只搬晚上」的植物：今天最高溫要到這個溫度，白天才提醒搬出去曬太陽；不到就不跳提醒
         const NO_WATER = 10; // 今晚或明晚低於這個溫度：室外、多肉的澆水提醒先暫停
         const WINDOW_T = 12; // 今晚低於這個溫度：提醒早上窗戶開小一點
         const WX_KEY = 'plantlog.wx',
@@ -1954,6 +1960,9 @@
         const WX_URL = 'https://api.open-meteo.com/v1/forecast?latitude=24.15&longitude=120.67&daily=temperature_2m_min,temperature_2m_max&timezone=Asia%2FTaipei&forecast_days=6';
         let wx = readJSON(WX_KEY, null);
         let moved = readJSON(MOVED_KEY, {}); // 已搬進室內的植物（只存在這支手機）
+        // 「只搬晚上」的植物在室內期間，白天暫時搬出去曬太陽的日期（只存在這支手機）；傍晚會提醒搬回來
+        const DAYOUT_KEY = 'plantlog.dayout';
+        let dayOut = readJSON(DAYOUT_KEY, {});
         let cold = null;
         const coldRule = p => p.loc === 'in' ? null : COLD_RULES.find(r => r.re.test(p.name) && (!r.kind || r.kind === p.kind)) || null;
         // 第 n 個晚上的最低溫（0＝今晚，看的是隔天清晨的最低溫）；凌晨 5 點前還算前一晚
@@ -1997,16 +2006,36 @@
             })).filter(x => x.r);
             const h = new Date().getHours(),
                 daytime = h >= 5 && h < 15;
-            const bring = ps.filter(x => t0 < x.r.t && !(x.r.day && daytime));
-            const back = ps.filter(x => moved[x.p.id] && t0 >= x.r.t + (x.r.day ? 0 : BACK_MARGIN));
-            const outing = ps.filter(x => moved[x.p.id] && x.r.day && daytime && t0 < x.r.t);
-            const stay = ps.filter(x => moved[x.p.id] && !bring.includes(x) && !back.includes(x) && !outing.includes(x));
+            const bring0 = ps.filter(x => t0 < x.r.t && !(x.r.day && daytime));
+            // 搬回室外：今晚起連續 BACK_NIGHTS 晚都在「門檻＋BACK_MARGIN」以上（沒有預報的晚上不算數）
+            const warmNights = x => {
+                for (let n = 0; n < BACK_NIGHTS; n++) {
+                    const t = nightMin(n);
+                    if (t != null && t < backT(x.r))
+                        return false;
+                }
+                return true;
+            };
+            const back = ps.filter(x => moved[x.p.id] && warmNights(x));
+            const bring = bring0.filter(x => !(moved[x.p.id] && dayOut[x.p.id] === isoDay(Date.now())));
+            // 只搬晚上的：還不到可以整個搬回去，但今天白天夠暖（最高 DAY_OK 以上），才提醒白天搬出去曬
+            const hi = dayMax(0),
+                today = isoDay(Date.now());
+            for (const id in dayOut)
+                if (dayOut[id] !== today || !moved[id])
+                    delete dayOut[id];
+            const isOut = x => dayOut[x.p.id] === today;
+            const outing = ps.filter(x => moved[x.p.id] && x.r.day && daytime && !back.includes(x) && !isOut(x) && hi != null && hi >= DAY_OK);
+            // 白天搬出去曬的：下午 3 點以後提醒搬回室內（還沒到可以整個搬回去的溫度）
+            const dayIn = ps.filter(x => moved[x.p.id] && isOut(x) && !daytime && !back.includes(x));
+            const stay = ps.filter(x => moved[x.p.id] && !bring.includes(x) && !back.includes(x) && !outing.includes(x) && !dayIn.includes(x) && !isOut(x));
             return {
                 t0,
                 t1,
                 bring,
                 back,
                 outing,
+                dayIn,
                 stay,
                 noWater: t0 < NO_WATER || (t1 != null && t1 < NO_WATER)
             };
@@ -2093,9 +2122,14 @@
             }
             if (c.outing.length)
                 h += `<div class="cold back"><b>白天搬回陽台曬太陽</b>
-                  <div class="chips">${c.outing.map(x => `<button type="button" class="chip" data-move="${x.p.id}">${nm(x)}</button>`).join('')}</div>
+                  <div class="chips">${c.outing.map(x => `<button type="button" class="chip" data-dayout="${x.p.id}">${nm(x)}</button>`).join('')}</div>
                   ${c.outing.length > 1 ? '<button type="button" class="btn small" data-move-all="day">全部都搬出去了</button>' : ''}
-                  <p class="meta">今晚 ${c.t0}°C，傍晚會再提醒搬進來；放陽台靠牆避風的位置</p></div>`;
+                  <p class="meta">今天最高 ${dayMax(0)}°C、今晚 ${c.t0}°C，下午 3 點後會提醒搬回室內；放陽台靠牆避風的位置</p></div>`;
+            if (c.dayIn.length)
+                h += `<div class="cold"><b>今晚 ${c.t0}°C，白天搬出去的要搬回室內</b>
+                  <div class="chips">${c.dayIn.map(x => `<button type="button" class="chip" data-dayin="${x.p.id}">${nm(x)}</button>`).join('')}</div>
+                  ${c.dayIn.length > 1 ? '<button type="button" class="btn small" data-move-all="dayin">全部都搬進來了</button>' : ''}
+                  <p class="meta">晚上最低溫連 ${BACK_NIGHTS} 晚到 ${backT(c.dayIn[0].r)}°C 以上，才會改成提醒整個搬回室外</p></div>`;
             if (c.back.length)
                 h += `<div class="cold back"><b>今晚 ${c.t0}°C，可以搬回室外了</b>
                   <div class="chips">${c.back.map(x => `<button type="button" class="chip" data-move="${x.p.id}">${nm(x)}</button>`).join('')}</div>
@@ -2103,7 +2137,7 @@
                   <p class="meta">搬回去點一下就會從這裡消失</p></div>`;
             const tips = [];
             if (c.stay.length)
-                tips.push(`還在室內：${c.stay.map(x => `${nm(x)}（${x.r.t + BACK_MARGIN}°）`).join('、')}；括號是今晚低溫回到幾度再搬出去`);
+                tips.push(`還在室內：${c.stay.map(x => `${nm(x)}（${backT(x.r)}°${x.r.day ? `，白天最高 ${DAY_OK}° 以上會提醒白天搬出去曬` : ''}）`).join('、')}；括號是晚上最低溫連 ${BACK_NIGHTS} 晚都回到幾度以上，才會提醒搬回室外`);
             if (c.noWater)
                 tips.push('寒流要來或還沒走：室外和多肉先不要澆水');
             if (c.t0 < WINDOW_T)
@@ -2115,24 +2149,36 @@
                 delete moved[pid];
             else
                 moved[pid] = Date.now();
+            delete dayOut[pid];
             writeJSON(MOVED_KEY, moved);
+            writeJSON(DAYOUT_KEY, dayOut);
             refresh();
         }
         function moveAll(dir) {
             if (!cold)
                 return;
+            const today = isoDay(Date.now());
             if (dir === 'in')
                 cold.bring.forEach(x => moved[x.p.id] = moved[x.p.id] || Date.now());
+            else if (dir === 'day')
+                cold.outing.forEach(x => dayOut[x.p.id] = today);
+            else if (dir === 'dayin')
+                cold.dayIn.forEach(x => delete dayOut[x.p.id]);
             else
-                (dir === 'day' ? cold.outing : cold.back).forEach(x => delete moved[x.p.id]);
+                cold.back.forEach(x => {
+                    delete moved[x.p.id];
+                    delete dayOut[x.p.id];
+                });
             writeJSON(MOVED_KEY, moved);
+            writeJSON(DAYOUT_KEY, dayOut);
             refresh();
         }
         function coldMeta(p) {
             const r = coldRule(p);
             if (!r)
                 return '';
-            return `<div class="meta">怕冷：今晚低於 ${r.t}°C 要搬進室內${r.day ? '，只有晚上搬進來，白天搬回陽台曬太陽' : `，今晚低溫回到 ${r.t + BACK_MARGIN}°C 以上再搬出去`}${moved[p.id] ? '（現在在室內）' : ''}</div>`;
+            return `<div class="meta">怕冷：今晚低於 ${r.t}°C 要搬進室內；晚上低溫連 ${BACK_NIGHTS} 晚回到 ${backT(r)}°C 以上才提醒搬回室外${r.day ? `；在室內期間，白天最高 ${DAY_OK}°C 以上才提醒白天搬出去曬太陽` : ''}${moved[p.id] ? '（現在在室內）' : ''}</div>
+              <button type="button" class="btn small" data-move-sheet="${p.id}">${moved[p.id] ? '已經搬回室外了' : '已經搬進室內了'}</button>`;
         }
 
         function render() {
@@ -3139,6 +3185,20 @@
                 toggleMove(d.move);
             else if (d.moveAll)
                 moveAll(d.moveAll);
+            else if (d.dayout || d.dayin) {
+                // 只搬晚上的植物：白天搬出去曬／傍晚搬回室內，室內模式不變
+                if (d.dayout)
+                    dayOut[d.dayout] = isoDay(Date.now());
+                else
+                    delete dayOut[d.dayin];
+                writeJSON(DAYOUT_KEY, dayOut);
+                refresh();
+            }
+            else if (d.moveSheet) {
+                // 植物詳細頁：不管有沒有寒流，都可以自己記「搬進來了／搬回去了」
+                toggleMove(d.moveSheet);
+                plantSheet(d.moveSheet);
+            }
             else if (t.id === 'settingsBtn')
                 settingsSheet();
             else if (d.open)
