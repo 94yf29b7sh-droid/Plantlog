@@ -1,0 +1,800 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="植物照片">
+<meta name="theme-color" content="#F1F3EE" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121814" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>植物照片</title>
+<style>
+:root {
+    --bg: #F1F3EE; --surface: #FFFFFF; --ink: #1E2B24; --muted: #66736B; --line: #DCE2D8;
+    --water: #2F78A8; --water-soft: #E1EDF5; --ok: #2F6B47; --ok-ink: #FFFFFF; --soon: #8F6110; --late: #B23A5B;
+    --num: ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif;
+    --text: -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+    box-sizing: border-box;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px)
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --bg: #121814; --surface: #1B231E; --ink: #E5ECE6; --muted: #93A198; --line: #2B3530;
+        --water: #6AAFD9; --water-soft: #1E3442; --ok: #6BBF8A; --ok-ink: #10211A; --soon: #E0AE52; --late: #E57A98
+    }
+}
+*, *::before, *::after { box-sizing: inherit }
+html, body { margin: 0 }
+body { background: var(--bg); color: var(--ink); font-family: var(--text); -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; line-height: 1.45 }
+button, input, select, textarea { font: inherit; color: inherit }
+button { touch-action: manipulation; cursor: pointer }
+a { color: inherit }
+[hidden] { display: none !important }
+:focus-visible { outline: 2px solid var(--water); outline-offset: 2px }
+.wrap { max-width: 640px; margin: 0 auto; padding: 14px 16px 60px }
+.bar { display: flex; align-items: center; gap: 10px; min-height: 44px }
+.bar h1 { flex: 1; min-width: 0; margin: 0; font-size: 24px; line-height: 1.25; overflow-wrap: anywhere }
+.icon { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); display: grid; place-items: center; padding: 0; text-decoration: none }
+.icon svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+.icon.on { color: var(--soon) }
+.icon.on svg { fill: currentColor }
+.meta { font-size: 14px; color: var(--muted); margin: 4px 0 }
+.warn { color: var(--soon) }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 10px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-size: 16px; font-weight: 600; text-decoration: none; color: var(--ink) }
+.btn.go { background: var(--ok); border-color: var(--ok); color: var(--ok-ink) }
+.btn.red { color: var(--late) }
+.btn.wide { width: 100% }
+.btn:disabled { opacity: .45 }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px }
+.month { margin-top: 12px; padding: 14px; border-radius: 14px; background: var(--surface) }
+.month b { font-size: 17px }
+.seg { display: flex; margin: 16px 0 12px; background: var(--line); border-radius: 10px; padding: 3px }
+.seg button { flex: 1; border: 0; background: transparent; padding: 9px 0; border-radius: 8px; font-size: 15px; color: var(--muted) }
+.seg button.on { background: var(--surface); color: var(--ink); font-weight: 600 }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 10px; align-items: start }
+.card { border: 0; background: none; padding: 0; text-align: left; min-width: 0 }
+.ph { position: relative; display: block; width: 100%; aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: var(--line) }
+.ph img { width: 100%; height: 100%; object-fit: cover; display: block }
+.ph .none { position: absolute; inset: 0; display: grid; place-items: center; font-size: 14px; color: var(--muted) }
+.card .nm { display: block; margin-top: 6px; font-size: 15px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere }
+.card .when { display: block; font-size: 13px; color: var(--muted) }
+.view { display: grid; grid-template-columns: minmax(0, 1fr) 68px; gap: 8px; margin-top: 10px }
+.big { position: relative; aspect-ratio: 3 / 4; border-radius: 16px; overflow: hidden; background: var(--line); touch-action: pan-y pinch-zoom }
+.big img { width: 100%; height: 100%; object-fit: contain; display: block }
+.big .msg { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; text-align: center; color: var(--muted); font-size: 15px }
+.big .tag { position: absolute; left: 10px; bottom: 10px; padding: 4px 10px; border-radius: 999px; background: var(--ink); color: var(--bg); font-size: 13px }
+.rail { position: relative }
+.rail ol { position: absolute; inset: 0; margin: 0; padding: 0; list-style: none; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none }
+.rail ol::-webkit-scrollbar { display: none }
+.rail .yr { padding: 8px 0 2px; text-align: center; font-size: 12px; color: var(--muted) }
+.rail button { width: 100%; min-height: 44px; padding: 0; border: 0; border-radius: 10px; background: none; font-family: var(--num); font-size: 16px; color: var(--muted); font-variant-numeric: tabular-nums }
+.rail button.on { background: var(--ok); color: var(--ok-ink); font-weight: 700 }
+.rail small { font-size: 11px }
+.day { margin: 10px 0 0; font-family: var(--num); font-size: 22px; font-weight: 700 }
+.care { margin: 14px 0 0; padding: 12px 14px; border-radius: 14px; background: var(--surface) }
+.care ul { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 15px }
+.care li span { color: var(--muted); margin-right: 6px }
+.care a { display: inline-block; margin-top: 4px; padding: 8px 0; font-size: 15px; color: var(--water) }
+.cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px }
+.cmp select, .fld { width: 100%; min-height: 44px; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 16px }
+.cmp .big { border-radius: 12px }
+h2 { margin: 26px 0 8px; font-size: 17px }
+.dayhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 18px 0 8px }
+.dayhead b { font-size: 16px }
+.dayhead button { min-height: 40px; border: 0; background: none; color: var(--water); font-size: 15px; padding: 0 4px }
+.pick { grid-template-columns: repeat(4, 1fr); gap: 6px }
+.pick button { border: 0; padding: 0; background: none }
+.pick .ph { border-radius: 8px }
+.pick .on .ph { outline: 3px solid var(--ok); outline-offset: -3px }
+.pick .on .ph::after { content: "✓"; position: absolute; right: 5px; top: 5px; width: 24px; height: 24px; border-radius: 50%; background: var(--ok); color: var(--ok-ink); display: grid; place-items: center; font-size: 14px; font-weight: 700 }
+.dock { position: fixed; z-index: 10; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); background: var(--surface); border-top: 1px solid var(--line) }
+.dock > div { max-width: 608px; margin: 0 auto; display: flex; gap: 10px }
+.dock .go { flex: 1 }
+.sheet { position: fixed; inset: 0; z-index: 20; display: flex; align-items: flex-end; justify-content: center; background: rgba(0, 0, 0, .4) }
+.sheet > div { width: 100%; max-width: 640px; max-height: 82vh; overflow-y: auto; overscroll-behavior: contain; padding: 18px 16px calc(24px + env(safe-area-inset-bottom, 0px)); border-radius: 18px 18px 0 0; background: var(--bg) }
+.sheet h3 { margin: 0 0 8px; font-size: 19px }
+.sheet h4 { margin: 18px 0 6px; font-size: 14px; color: var(--muted); font-weight: 600 }
+.sheet label { display: block; margin-top: 12px; font-size: 14px; color: var(--muted) }
+.sheet label .fld { color: var(--ink); margin-top: 4px }
+.opts { border-radius: 12px; overflow: hidden; background: var(--surface) }
+.opts button { display: block; width: 100%; min-height: 48px; padding: 10px 14px; border: 0; background: none; text-align: left; font-size: 16px }
+.opts button + button { border-top: 1px solid var(--line) }
+.opts small { display: block; font-size: 13px; color: var(--muted) }
+.meter { height: 8px; margin: 8px 0; border-radius: 4px; background: var(--line); overflow: hidden }
+.meter i { display: block; height: 100%; background: var(--ok) }
+.stack > * + * { margin-top: 10px }
+.up { display: block; width: 100%; margin-top: 12px; padding: 10px 14px; border: 0; border-radius: 12px; background: var(--water-soft); color: var(--ink); text-align: left; font-size: 15px }
+.toast { position: fixed; z-index: 30; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translate(-50%, 14px); max-width: calc(100% - 32px); padding: 12px 16px; border-radius: 12px; background: var(--ink); color: var(--bg); font-size: 15px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s }
+.toast.show { opacity: 1; transform: translate(-50%, 0) }
+.lifted .toast { bottom: calc(96px + env(safe-area-inset-bottom, 0px)) }
+@media (prefers-reduced-motion: reduce) { .toast { transition: none } }
+@media (min-width: 560px) { .grid { grid-template-columns: repeat(4, 1fr) } .pick { grid-template-columns: repeat(6, 1fr) } }
+</style>
+</head>
+<body>
+<main class="wrap" id="app"></main>
+<div id="sheet" class="sheet" role="dialog" aria-modal="true" hidden><div></div></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<!-- 放在畫面外固定不重畫，選照片選到一半才不會斷掉 -->
+<input type="file" id="cam" accept="image/*" capture="environment" hidden>
+<input type="file" id="lib" accept="image/*" multiple hidden>
+<script>
+(() => {
+'use strict';
+const DAY = 864e5;
+const LOC = { in: '室內', out: '室外', succ: '多肉' };
+const LONG = 1200, QUALITY = .8, THUMB = 240;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const pad = n => String(n).padStart(2, '0');
+const readJSON = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
+const writeJSON = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+
+/* ---------- 日期 ---------- */
+const sod = ts => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const ago = ts => Math.round((sod(Date.now()) - sod(ts)) / DAY);
+const rel = ts => { const n = ago(ts); return n <= 0 ? '今天' : n === 1 ? '昨天' : n < 60 ? `${n} 天前` : `${Math.round(n / 30.4)} 個月前`; };
+const md = ts => { const d = new Date(ts); return `${d.getMonth() + 1}/${d.getDate()}`; };
+const full = ts => { const d = new Date(ts); return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`; };
+const localInput = ts => { const d = new Date(ts); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const monthStart = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).getTime(); };
+const size = b => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : `${Math.max(b ? 1 : 0, Math.round(b / 1e3))} KB`;
+
+/* ---------- 手機本機暫存：還沒傳完的照片、看過的照片 ---------- */
+const mem = { kv: new Map(), full: new Map(), queue: new Map() };
+const dbp = new Promise(res => {
+    try {
+        const r = indexedDB.open('plantphotos', 1);
+        r.onupgradeneeded = () => ['kv', 'full', 'queue'].forEach(s => r.result.createObjectStore(s));
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => res(null);
+    } catch (e) { res(null); }
+});
+async function idb(store, mode, fn) {
+    const d = await dbp;
+    if (!d) return fn(null);
+    return new Promise((res, rej) => {
+        const t = d.transaction(store, mode), rq = fn(t.objectStore(store));
+        t.oncomplete = () => res(rq && rq.result);
+        t.onerror = t.onabort = () => rej(t.error || new Error('手機儲存空間不足'));
+    });
+}
+const dbGet = (s, k) => idb(s, 'readonly', o => o ? o.get(k) : mem[s].get(k)).catch(() => null);
+const dbPut = (s, k, v) => idb(s, 'readwrite', o => o ? o.put(v, k) : void mem[s].set(k, v));
+const dbDel = (s, k) => idb(s, 'readwrite', o => o ? o.delete(k) : void mem[s].delete(k)).catch(() => {});
+const dbAll = s => idb(s, 'readonly', o => o ? o.getAll() : [...mem[s].values()]).then(r => r || []).catch(() => []);
+const dbKeys = s => idb(s, 'readonly', o => o ? o.getAllKeys() : [...mem[s].keys()]).then(r => r || []).catch(() => []);
+
+/* ---------- 連線：從 PlantLog 打開時直接用它的連線 ---------- */
+let cfg = readJSON('plantlog.sync', null) || readJSON('plantphotos.sync', null);
+async function post(body) {
+    let res, data;
+    try {
+        res = await fetch(cfg.url, { method: 'POST', body: JSON.stringify({ token: cfg.token, ...body }) });
+    } catch (e) { throw new Error('連不上網路，等一下再試'); }
+    try { data = await res.json(); } catch (e) { throw new Error('試算表的回應不正確'); }
+    if (!data.ok) throw new Error(data.error === 'token' ? '密碼不對' : data.error || '試算表發生錯誤');
+    return data;
+}
+
+/* ---------- 資料 ---------- */
+let D = { plants: [], care: {}, prune: {}, photos: [], quota: null };
+let covers = {};      // pid → {id, thumb}
+let Q = [];           // 還沒傳完（stage: up）或還沒指定植物（stage: import）的照片
+const st = { ready: false, busy: false, err: null, notOpen: false, loc: 'in', shootLoc: '', at: {}, sel: new Set(), skip: new Set(), cmp: null, reading: '' };
+const plant = id => D.plants.find(p => p.id === id) || null;
+const nameOf = pid => (plant(pid) || D.photos.find(p => p.pid === pid) || Q.find(q => q.pid === pid) || {}).name || '已移除的植物';
+const waiting = () => Q.filter(q => q.stage === 'up');
+const importing = () => Q.filter(q => q.stage === 'import');
+function photosOf(pid) {
+    const seen = new Set(D.photos.map(p => p.id));
+    return D.photos.concat(waiting().filter(q => !seen.has(q.id))).filter(p => p.pid === pid).sort((a, b) => b.ts - a.ts);
+}
+function latestMap() {
+    const m = {};
+    for (const p of D.photos.concat(waiting())) if (!m[p.pid] || p.ts > m[p.pid].ts) m[p.pid] = p;
+    return m;
+}
+const missing = () => { const m = latestMap(), s = monthStart(); return D.plants.filter(p => !(m[p.id] && m[p.id].ts >= s)); };
+const saveD = () => dbPut('kv', 'data', D).catch(() => {});
+
+async function load() {
+    if (!cfg || st.busy) return;
+    st.busy = true;
+    try {
+        const d = await post({ photo: 'list' });
+        st.notOpen = !d.photos;
+        if (d.photos) {
+            D = { plants: d.plants, care: d.care, prune: d.prune, photos: d.photos, quota: d.quota };
+            saveD();
+        }
+        st.err = null;
+    } catch (e) { st.err = e.message; }
+    st.busy = false;
+    st.ready = true;
+    render();
+    if (!st.err && !st.notOpen) loadCovers();
+}
+async function loadCovers() {
+    const m = latestMap();
+    const need = () => Object.values(m).filter(p => !p.stage && !(covers[p.pid] && covers[p.pid].id === p.id));
+    let list = need();
+    if (!list.length) return;
+    try {
+        const r = await post({ photo: 'covers', pids: list.map(p => p.pid) });
+        Object.assign(covers, r.covers);
+        // 刪照片或改日期後封面會對不上：用照片重做一張
+        for (const p of need().slice(0, 12)) {
+            const buf = await getFull(p);
+            if (!buf) continue;
+            const c = await shrink(new Blob([buf], { type: 'image/jpeg' }), true);
+            covers[p.pid] = { id: p.id, thumb: c.thumb };
+            post({ photo: 'cover', pid: p.pid, id: p.id, thumb: c.thumb }).catch(() => {});
+        }
+        dbPut('kv', 'covers', covers).catch(() => {});
+        if (route().v === 'home' || route().v === 'shoot') render();
+    } catch (e) {}
+}
+
+/* ---------- 看照片 ---------- */
+const urls = new Map();
+function toUrl(id, buf) {
+    if (urls.has(id)) return urls.get(id);
+    const u = URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' }));
+    urls.set(id, u);
+    if (urls.size > 40) { const [k, v] = urls.entries().next().value; URL.revokeObjectURL(v); urls.delete(k); }
+    return u;
+}
+const b64buf = b => { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer; };
+const buf64 = buf => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(',')[1]); r.onerror = rej; r.readAsDataURL(new Blob([buf])); });
+const inflight = new Map();
+async function getFull(p) {
+    if (p.buf) return p.buf;
+    const hit = await dbGet('full', p.id);
+    if (hit) return hit;
+    if (inflight.has(p.id)) return inflight.get(p.id);
+    const job = post({ photo: 'get', ids: [p.id] }).then(async r => {
+        if (!r.data[p.id]) throw new Error('雲端硬碟裡找不到這張照片');
+        const buf = b64buf(r.data[p.id]);
+        await dbPut('full', p.id, buf).catch(() => {});
+        trimFull();
+        return buf;
+    }).finally(() => inflight.delete(p.id));
+    inflight.set(p.id, job);
+    return job;
+}
+// 手機最多留 500 張看過的照片（約 120 MB），舊的會再從雲端抓
+async function trimFull() {
+    const ks = await dbKeys('full');
+    if (ks.length > 500) for (const k of ks.sort().slice(0, ks.length - 450)) dbDel('full', k);
+}
+async function paint(el, p) {
+    if (!el || !p) return;
+    el.dataset.id = p.id;
+    const tag = p.stage === 'up' ? `<span class="tag">${p.err ? '還沒傳上去' : '上傳中'}</span>` : '';
+    if (urls.has(p.id)) { el.innerHTML = `<img src="${urls.get(p.id)}" alt="${esc(nameOf(p.pid))} ${full(p.ts)}">${tag}`; return; }
+    el.innerHTML = '<span class="msg">載入中</span>';
+    try {
+        const u = toUrl(p.id, await getFull(p));
+        if (el.isConnected && el.dataset.id === p.id) el.innerHTML = `<img src="${u}" alt="${esc(nameOf(p.pid))} ${full(p.ts)}">${tag}`;
+    } catch (e) {
+        if (el.isConnected && el.dataset.id === p.id) el.innerHTML = `<span class="msg">${esc(e.message)}</span>`;
+    }
+}
+
+/* ---------- 讀照片、縮圖、拍攝日期 ---------- */
+async function shrink(blob, thumbOnly) {
+    const u = URL.createObjectURL(blob);
+    try {
+        const img = new Image();
+        img.src = u;
+        await img.decode();
+        const w = img.naturalWidth, h = img.naturalHeight;
+        const draw = (cw, ch, sx, sy, sw, sh) => {
+            const c = document.createElement('canvas');
+            c.width = cw; c.height = ch;
+            const x = c.getContext('2d');
+            x.fillStyle = '#fff';
+            x.fillRect(0, 0, cw, ch);
+            x.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
+            return c;
+        };
+        const s = Math.min(w, h), t = draw(THUMB, THUMB, (w - s) / 2, (h - s) / 2, s, s);
+        const thumb = t.toDataURL('image/jpeg', .6);
+        if (thumbOnly) return { thumb };
+        const k = Math.min(1, LONG / Math.max(w, h));
+        const c = draw(Math.round(w * k), Math.round(h * k), 0, 0, w, h);
+        const out = await new Promise(r => c.toBlob(r, 'image/jpeg', QUALITY));
+        c.width = t.width = 0;
+        return { thumb, buf: await out.arrayBuffer() };
+    } finally { URL.revokeObjectURL(u); }
+}
+// 從照片檔裡找拍攝時間（JPEG、HEIC 都適用）；找不到回傳 null
+function exifTime(buf) {
+    const u = new Uint8Array(buf), v = new DataView(buf);
+    for (let i = 0; i < u.length - 14; i++) {
+        if (u[i] !== 0x45 || u[i + 1] !== 0x78 || u[i + 2] !== 0x69 || u[i + 3] !== 0x66 || u[i + 4] || u[i + 5]) continue;
+        const t = i + 6, le = u[t] === 0x49 && u[t + 1] === 0x49;
+        if (!le && !(u[t] === 0x4D && u[t + 1] === 0x4D)) continue;
+        try {
+            if (v.getUint16(t + 2, le) !== 42) continue;
+            const ifd = off => {
+                const o = {}, n = v.getUint16(t + off, le);
+                for (let k = 0; k < n; k++) {
+                    const e = t + off + 2 + k * 12, tag = v.getUint16(e, le);
+                    if (tag === 0x8769 || tag === 0x9003 || tag === 0x9004 || tag === 0x0132) o[tag] = v.getUint32(e + 8, le);
+                }
+                return o;
+            };
+            const a = ifd(v.getUint32(t + 4, le)), b = a[0x8769] ? ifd(a[0x8769]) : {};
+            for (const off of [b[0x9003], b[0x9004], a[0x0132]]) {
+                if (!off) continue;
+                const m = /^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/.exec(String.fromCharCode(...u.slice(t + off, t + off + 19)));
+                if (!m) continue;
+                const ts = new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime();
+                if (ts > 9e11 && ts <= Date.now() + DAY) return ts;
+            }
+        } catch (e) {}
+    }
+    return null;
+}
+async function intake(files, make) {
+    const r = { added: 0, dup: 0, bad: 0, noDate: 0 };
+    let i = 0;
+    for (const f of files) {
+        i++;
+        if (files.length > 1) { st.reading = `讀取照片 ${i} / ${files.length}`; showProgress(); }
+        try {
+            const t = exifTime(await f.arrayBuffer());
+            const base = make(f);
+            const ts = t || base.ts || Math.min(f.lastModified || Date.now(), Date.now());
+            const all = D.photos.concat(Q);
+            if (t && !base.ts && all.some(p => Math.abs(p.ts - t) < 1000 && (!base.pid || p.pid === base.pid))) { r.dup++; continue; }
+            const s = await shrink(f);
+            const item = { id: uid(), memo: '', ...base, ts, sure: !!t || !!base.ts, thumb: s.thumb, buf: s.buf, size: s.buf.byteLength };
+            await dbPut('queue', item.id, item);
+            Q.push(item);
+            r.added++;
+            if (!item.sure) r.noDate++;
+        } catch (e) { r.bad++; }
+    }
+    st.reading = '';
+    return r;
+}
+function report(r, what) {
+    const a = [];
+    if (r.added) a.push(`${what} ${r.added} 張`);
+    if (r.dup) a.push(`${r.dup} 張已經有了，略過`);
+    if (r.noDate) a.push(`${r.noDate} 張沒有拍攝日期，請確認`);
+    if (r.bad) a.push(`${r.bad} 張讀不到`);
+    toast(a.join('；') || '沒有選照片', a.length > 1 || r.noDate ? 6000 : 2500);
+}
+
+/* ---------- 上傳：同時最多 3 張，失敗會留著重試 ---------- */
+let working = 0, retry = null;
+function pump() {
+    if (!cfg || st.notOpen) return;
+    while (working < 3) {
+        const q = waiting().find(x => !x.going && !x.err);
+        if (!q) break;
+        q.going = true;
+        working++;
+        send(q).finally(() => { working--; pump(); });
+    }
+}
+async function send(q) {
+    try {
+        const r = await post({ photo: 'add', id: q.id, pid: q.pid, name: q.name, ts: q.ts, memo: q.memo, data: await buf64(q.buf), thumb: q.thumb });
+        if (!r.photo) { st.notOpen = true; throw new Error('照片功能還沒開通'); }
+        await dbPut('full', q.id, q.buf).catch(() => {});
+        await dbDel('queue', q.id);
+        Q = Q.filter(x => x.id !== q.id);
+        if (!D.photos.some(p => p.id === r.photo.id)) D.photos.push(r.photo);
+        const l = photosOf(q.pid)[0];
+        if (l && l.id === q.id) { covers[q.pid] = { id: q.id, thumb: q.thumb }; dbPut('kv', 'covers', covers).catch(() => {}); }
+        saveD();
+        st.err = null;
+    } catch (e) {
+        q.err = e.message;
+        clearTimeout(retry);
+        retry = setTimeout(retryAll, 20000);
+    }
+    q.going = false;
+    showProgress();
+    const rt = route();
+    if (rt.v === 'plant' && rt.pid === q.pid) { const el = $('.big .tag'); if (el && el.parentNode.dataset.id === q.id) q.err ? el.textContent = '還沒傳上去' : el.remove(); }
+}
+function retryAll() { Q.forEach(q => { q.err = null; }); showProgress(); pump(); }
+
+/* ---------- 畫面 ---------- */
+const I = {
+    back: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>',
+    set: '<svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>',
+    star: '<svg viewBox="0 0 24 24"><path d="M12 4l2.4 5 5.6.7-4.1 3.8 1.1 5.5-5-2.8-5 2.8 1.1-5.5L4 9.7 9.600 9z"/></svg>',
+    more: '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>',
+    drop: '<svg viewBox="0 0 24 24"><path d="M12 4c3.500 4.200 5.500 7 5.500 9.800a5.500 5.500 0 0 1-11 0C6.500 11 8.500 8.200 12 4z"/></svg>'
+};
+function route() {
+    const [v, id] = location.hash.replace(/^#\/?/, '').split('/');
+    if ((v === 'p' || v === 'cmp') && id) return { v: v === 'p' ? 'plant' : 'cmp', pid: decodeURIComponent(id) };
+    return { v: v === 'shoot' || v === 'import' ? v : 'home' };
+}
+const go = h => { location.hash = h; };
+function progressText() {
+    if (st.reading) return st.reading;
+    const w = waiting(), bad = w.filter(q => q.err);
+    if (!w.length) return '';
+    if (bad.length === w.length) return `${w.length} 張還沒傳上去：${bad[0].err}。點這裡重試`;
+    return `上傳中，還有 ${w.length} 張。先不要關掉畫面`;
+}
+function showProgress() {
+    const t = progressText();
+    let el = $('#up');
+    if (!t) { if (el) { el.remove(); if (route().v !== 'import') render(); } return; }
+    if (!el) {
+        el = document.createElement('button');
+        el.type = 'button'; el.id = 'up'; el.className = 'up'; el.dataset.a = 'retry';
+        const b = $('.bar'); b ? b.after(el) : $('#app').prepend(el);
+    }
+    el.textContent = t;
+}
+const state = () => !cfg ? '' : st.notOpen ? '<p class="meta warn">照片功能還沒開通：Apps Script 要先更新到第 7 版。</p>' : st.err ? `<p class="meta warn">${esc(st.err)}</p>` : '';
+
+function render() {
+    const r = route(), y = scrollY, same = render.last === location.hash;
+    render.last = location.hash;
+    document.body.classList.toggle('lifted', r.v === 'import' && st.sel.size > 0);
+    $('#app').innerHTML = !cfg ? connectHTML() : ({ home: homeHTML, plant: plantHTML, cmp: cmpHTML, shoot: shootHTML, import: importHTML }[r.v])(r);
+    if (progressText()) showProgress();
+    after(r);
+    scrollTo(0, same ? y : 0);
+}
+function thumbHTML(p, pid) {
+    if (!p) return '<span class="ph"><span class="none">還沒拍</span></span>';
+    const t = p.thumb || (covers[pid] && covers[pid].id === p.id && covers[pid].thumb);
+    return `<span class="ph">${t ? `<img src="${t}" alt="" loading="lazy">` : '<span class="none">載入中</span>'}</span>`;
+}
+function homeHTML() {
+    const m = latestMap(), mis = missing();
+    const gone = Object.keys(m).filter(pid => !plant(pid));
+    const list = st.loc === 'gone' ? gone.map(pid => ({ id: pid, name: nameOf(pid) })) : D.plants.filter(p => p.loc === st.loc);
+    const mon = new Date().getMonth() + 1, im = importing().length;
+    return `<div class="bar"><a class="icon" href="../" aria-label="回 PlantLog">${I.drop}</a><h1>植物照片</h1>
+        <button type="button" class="icon" data-a="settings" aria-label="設定與空間">${I.set}</button></div>
+      ${state()}
+      ${D.plants.length ? `<section class="month"><b>${mis.length ? `${mon} 月還有 ${mis.length} 盆沒拍` : `${mon} 月都拍到了`}</b>
+        <p class="meta">共 ${D.plants.length} 盆，累積 ${D.photos.length + waiting().length} 張照片</p>
+        <div class="two">${mis.length ? '<button type="button" class="btn go" data-a="shoot">連續拍</button>' : ''}<button type="button" class="btn" data-a="import">${im ? `匯入中 ${im} 張` : '匯入舊照片'}</button></div></section>
+      <div class="seg">${Object.entries(LOC).map(([k, n]) => `<button type="button" data-a="loc" data-v="${k}" class="${st.loc === k ? 'on' : ''}">${n}</button>`).join('')}${gone.length ? `<button type="button" data-a="loc" data-v="gone" class="${st.loc === 'gone' ? 'on' : ''}">已移除</button>` : ''}</div>
+      <div class="grid">${list.map(p => `<button type="button" class="card" data-a="open" data-pid="${esc(p.id)}">${thumbHTML(m[p.id], p.id)}<span class="nm">${esc(p.name)}</span><span class="when">${m[p.id] ? rel(m[p.id].ts) : ''}</span></button>`).join('')}</div>`
+      : `<p class="meta">${st.ready ? (st.err || st.notOpen ? '' : '還沒有植物，請先在 PlantLog 新增。') : '載入中'}</p>`}`;
+}
+function careHTML(pid) {
+    const p = plant(pid);
+    if (!p) return '';
+    const c = D.care[pid] || {}, main = p.kind === 'water' || p.kind === 'tray' ? ['change', '換水'] : p.kind === 'air' ? ['mist', '噴水'] : ['water', '澆水'];
+    return `<section class="care"><ul>${[main, ['fert', '施肥'], ['prune', '整理']].map(([k, n]) => `<li><span>${n}</span>${c[k] ? rel(c[k]) : '沒有紀錄'}</li>`).join('')}</ul>
+      <a href="../#/p/${encodeURIComponent(pid)}">到 PlantLog 記錄</a></section>`;
+}
+function current(pid) {
+    const ps = photosOf(pid);
+    return { ps, i: Math.max(0, ps.findIndex(p => p.id === st.at[pid])) };
+}
+function plantHTML({ pid }) {
+    const { ps, i } = current(pid), p = ps[i];
+    let yr = new Date().getFullYear(), prev = '';
+    const rail = ps.map((x, k) => {
+        const y = new Date(x.ts).getFullYear(), d = md(x.ts), head = y !== yr ? `<li class="yr">${yr = y}</li>` : '';
+        const t = d === prev ? new Date(x.ts) : null;
+        prev = d;
+        return `${head}<li><button type="button" data-a="at" data-id="${x.id}" class="${k === i ? 'on' : ''}"${k === i ? ' aria-current="true"' : ''} aria-label="${full(x.ts)}">${t ? `<small>${pad(t.getHours())}:${pad(t.getMinutes())}</small>` : d}${x.star ? '<small>★</small>' : ''}</button></li>`;
+    }).join('');
+    return `<div class="bar"><button type="button" class="icon" data-a="back" aria-label="返回">${I.back}</button><h1>${esc(nameOf(pid))}</h1>
+        ${p && !p.stage ? `<button type="button" class="icon${p.star ? ' on' : ''}" data-a="star" aria-label="${p.star ? '取消星號' : '加星號'}" aria-pressed="${!!p.star}">${I.star}</button><button type="button" class="icon" data-a="more" aria-label="改日期、換植物、刪除">${I.more}</button>` : ''}</div>
+      ${p ? `<p class="day">${full(p.ts)}</p><p class="meta">${rel(p.ts)}，第 ${ps.length - i} 張，共 ${ps.length} 張${p.memo ? `<br>${esc(p.memo)}` : ''}</p>
+      <div class="view"><div class="big" id="big"></div><nav class="rail" aria-label="拍照日期"><ol>${rail}</ol></nav></div>`
+      : '<p class="meta" style="margin:28px 0">還沒有照片。拍第一張，或把手機裡的舊照片一次選進來，日期會自動帶入。</p>'}
+      ${plant(pid) ? `<div class="two"><button type="button" class="btn go" data-a="cam">拍一張</button><button type="button" class="btn" data-a="lib">從相簿加入</button></div>` : ''}
+      ${ps.length > 1 ? '<button type="button" class="btn wide" style="margin-top:10px" data-a="cmp">前後比較</button>' : ''}
+      ${careHTML(pid)}`;
+}
+function cmpHTML({ pid }) {
+    const ps = photosOf(pid);
+    if (ps.length < 2) return `<div class="bar"><button type="button" class="icon" data-a="back" aria-label="返回">${I.back}</button><h1>前後比較</h1></div><p class="meta">至少要有兩張照片才能比較。</p>`;
+    if (!st.cmp || st.cmp.pid !== pid || !ps.some(p => p.id === st.cmp.a) || !ps.some(p => p.id === st.cmp.b)) st.cmp = { pid, a: ps[ps.length - 1].id, b: ps[0].id };
+    const A = ps.find(p => p.id === st.cmp.a), B = ps.find(p => p.id === st.cmp.b);
+    const opt = v => ps.map(p => `<option value="${p.id}"${p.id === v ? ' selected' : ''}>${new Date(p.ts).getFullYear()}/${md(p.ts)}</option>`).join('');
+    const n = Math.abs(Math.round((sod(B.ts) - sod(A.ts)) / DAY));
+    return `<div class="bar"><button type="button" class="icon" data-a="back" aria-label="返回">${I.back}</button><h1>${esc(nameOf(pid))}</h1></div>
+      <p class="meta">兩張相隔 ${n} 天</p>
+      <div class="cmp"><div><div class="big" id="ca"></div><select data-cmp="a" aria-label="左邊的照片">${opt(st.cmp.a)}</select></div>
+      <div><div class="big" id="cb"></div><select data-cmp="b" aria-label="右邊的照片">${opt(st.cmp.b)}</select></div></div>`;
+}
+function shootList() { return missing().filter(p => !st.skip.has(p.id) && (!st.shootLoc || p.loc === st.shootLoc)).sort((a, b) => Object.keys(LOC).indexOf(a.loc) - Object.keys(LOC).indexOf(b.loc)); }
+function shootHTML() {
+    const list = shootList(), p = list[0], skipped = missing().filter(x => st.skip.has(x.id)).length;
+    const head = `<div class="bar"><button type="button" class="icon" data-a="back" aria-label="返回">${I.back}</button><h1>連續拍</h1></div>
+      <div class="seg">${[['', '全部'], ...Object.entries(LOC)].map(([k, n]) => `<button type="button" data-a="sloc" data-v="${k}" class="${st.shootLoc === k ? 'on' : ''}">${n}</button>`).join('')}</div>`;
+    if (!p) return `${head}<p class="day">${skipped ? '剩下的都跳過了' : '這裡都拍完了'}</p>
+      <div class="stack" style="margin-top:14px">${skipped ? `<button type="button" class="btn wide" data-a="unskip">把跳過的 ${skipped} 盆叫回來</button>` : ''}<button type="button" class="btn go wide" data-a="back">回首頁</button></div>`;
+    const last = photosOf(p.id)[0];
+    return `${head}<p class="day">${esc(p.name)}</p><p class="meta">${LOC[p.loc]}，還有 ${list.length} 盆。${last ? `上次是 ${md(last.ts)}，照同樣的角度拍` : '這盆的第一張，之後都照這個角度拍'}</p>
+      ${last ? '<div class="big" id="big" style="max-height:52vh;width:100%;margin-top:10px"></div>' : ''}
+      <div class="stack" style="margin-top:14px"><button type="button" class="btn go wide" data-a="cam" style="min-height:60px;font-size:19px">拍照</button>
+      <div class="two"><button type="button" class="btn" data-a="lib">從相簿選</button><button type="button" class="btn" data-a="skip" data-pid="${esc(p.id)}">跳過這盆</button></div></div>`;
+}
+const dayKey = ts => sod(ts);
+function importHTML() {
+    const im = importing().sort((a, b) => a.ts - b.ts), days = new Map();
+    im.forEach(q => { const k = q.sure ? dayKey(q.ts) : 0; days.has(k) ? days.get(k).push(q) : days.set(k, [q]); });
+    const n = im.filter(q => st.sel.has(q.id)).length;
+    return `<div class="bar"><button type="button" class="icon" data-a="back" aria-label="返回">${I.back}</button><h1>匯入舊照片</h1></div>
+      ${im.length ? `<p class="meta">點選同一盆的照片，再按下面的按鈕指定植物。還剩 ${im.length} 張。</p>` : `<p class="meta">一次選很多張也可以，會照拍攝日期排好，再指定是哪一盆。照片會先縮小再上傳，手機裡的原圖不會動。</p>`}
+      <button type="button" class="btn ${im.length ? '' : 'go '}wide" data-a="lib" style="margin-top:10px">${im.length ? '再選一些照片' : '選擇照片'}</button>
+      ${[...days].map(([k, qs]) => `<div class="dayhead"><b>${k ? full(k) : '沒有拍攝日期'}</b><button type="button" data-a="selday" data-v="${k}">${qs.every(q => st.sel.has(q.id)) ? '取消' : `全選 ${qs.length} 張`}</button></div>
+        <div class="grid pick">${qs.map(q => `<button type="button" data-a="sel" data-id="${q.id}" class="${st.sel.has(q.id) ? 'on' : ''}" aria-pressed="${st.sel.has(q.id)}" aria-label="${full(q.ts)}的照片"><span class="ph"><img src="${q.thumb}" alt=""></span></button>`).join('')}</div>`).join('')}
+      ${n ? `<div style="height:90px"></div><div class="dock"><div><button type="button" class="btn red" data-a="drop">不匯入</button><button type="button" class="btn go" data-a="assign">${n} 張，指定植物</button></div></div>` : ''}`;
+}
+function connectHTML() {
+    return `<div class="bar"><h1>植物照片</h1></div>
+      <p class="meta">從 PlantLog 裡面打開這一頁，就不用另外設定。要單獨使用的話，請在已經連線的手機上打開「設定與空間」，複製連線資料，貼到這裡。</p>
+      <textarea class="fld" id="cfgText" rows="3" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="貼上連線資料" aria-label="連線資料"></textarea>
+      <button type="button" class="btn go wide" data-a="connect" style="margin-top:10px">連線</button>
+      <a class="btn wide" href="../" style="margin-top:10px">打開 PlantLog</a>`;
+}
+function after(r) {
+    if (r.v === 'plant') {
+        const { ps, i } = current(r.pid);
+        if (!ps.length) return;
+        paint($('#big'), ps[i]);
+        const on = $('.rail .on'), ol = $('.rail ol');
+        if (on) ol.scrollTop = on.offsetTop - ol.clientHeight / 2 + 22;
+        // 先抓前後各一張，切換才不用等
+        [ps[i + 1], ps[i - 1]].forEach(p => { if (p && !p.stage) getFull(p).then(b => toUrl(p.id, b)).catch(() => {}); });
+    }
+    if (r.v === 'cmp' && st.cmp) { const ps = photosOf(r.pid); paint($('#ca'), ps.find(p => p.id === st.cmp.a)); paint($('#cb'), ps.find(p => p.id === st.cmp.b)); }
+    if (r.v === 'shoot') { const p = shootList()[0]; if (p) paint($('#big'), photosOf(p.id)[0]); }
+}
+
+/* ---------- 面板 ---------- */
+function openSheet(html) { $('#toast').classList.remove('show'); $('#sheet > div').innerHTML = html; $('#sheet').hidden = false; $('#sheet > div').scrollTop = 0; document.body.style.overflow = 'hidden'; }
+function closeSheet() { $('#sheet').hidden = true; document.body.style.overflow = ''; }
+let picker = null;
+// 照片日期和「購入、換盆」備註或整理紀錄對得上的植物排最前面
+function near(p, days) {
+    const ds = [];
+    for (const m of (p.note || '').matchAll(/(\d{1,2})\/(\d{1,2})/g)) {
+        const now = new Date();
+        let d = new Date(now.getFullYear(), m[1] - 1, +m[2]);
+        if (d > now) d = new Date(now.getFullYear() - 1, m[1] - 1, +m[2]);
+        ds.push(d.getTime());
+    }
+    (D.prune[p.id] || []).forEach(t => ds.push(sod(t)));
+    return ds.some(d => days.some(x => Math.abs(d - x) <= DAY));
+}
+function pickPlant(title, days, fn) {
+    picker = { fn, days };
+    openSheet(`<h3>${esc(title)}</h3><input class="fld" id="find" type="search" placeholder="搜尋植物" aria-label="搜尋植物"><div id="opts"></div>`);
+    pickList('');
+}
+function pickList(q) {
+    const has = D.plants.filter(p => p.name.includes(q.trim())), hot = picker.days.length ? has.filter(p => near(p, picker.days)) : [];
+    const box = (t, l) => l.length ? `<h4>${t}</h4><div class="opts">${l.map(p => `<button type="button" data-a="pick" data-pid="${esc(p.id)}">${esc(p.name)}${t.length > 3 && p.note ? `<small>${esc(p.note.split('\n').slice(0, 2).join('，'))}</small>` : ''}</button>`).join('')}</div>` : '';
+    $('#opts').innerHTML = box('那幾天購入或換盆的', hot) + Object.entries(LOC).map(([k, n]) => box(n, has.filter(p => p.loc === k && !hot.includes(p)))).join('') || '<p class="meta">找不到這個名字</p>';
+}
+function moreSheet() {
+    const { ps, i } = current(route().pid), p = ps[i];
+    openSheet(`<h3>${full(p.ts)}的照片</h3>
+      <label>拍攝時間<input class="fld" type="datetime-local" id="eTs" value="${localInput(p.ts)}" max="${localInput(Date.now())}"></label>
+      <label>備註<input class="fld" id="eMemo" maxlength="200" value="${esc(p.memo)}" placeholder="例如：剛換盆"></label>
+      <div class="stack" style="margin-top:16px"><button type="button" class="btn go wide" data-a="esave" data-id="${p.id}">儲存</button>
+      <button type="button" class="btn wide" data-a="emove" data-id="${p.id}">放錯了，換到別盆</button>
+      <button type="button" class="btn red wide" data-a="edel" data-id="${p.id}">刪除這張</button><button type="button" class="btn wide" data-a="close">取消</button></div>`);
+}
+const limitGB = () => readJSON('plantphotos.limit', 2);
+// 半年前的照片，每盆每月留最新一張；星號和每盆第一張不列入
+function oldOnes() {
+    const cut = Date.now() - 183 * DAY, seen = new Set(), out = [], first = {};
+    D.photos.forEach(p => { if (!first[p.pid] || p.ts < first[p.pid].ts) first[p.pid] = p; });
+    D.photos.slice().sort((a, b) => b.ts - a.ts).forEach(p => {
+        const d = new Date(p.ts), k = `${p.pid}/${d.getFullYear()}/${d.getMonth()}`;
+        if (seen.has(k) && p.ts < cut && !p.star && first[p.pid] !== p) out.push(p);
+        seen.add(k);
+    });
+    return out;
+}
+const usedBytes = () => D.photos.reduce((s, p) => s + p.size, 0);
+function settingsSheet() {
+    const used = usedBytes(), lim = limitGB() * 1e9, q = D.quota, old = oldOnes(), free = q && q.limit ? q.limit - q.usage : null;
+    openSheet(`<h3>設定與空間</h3>
+      <h4>照片用掉的空間</h4>
+      <p style="margin:0">${size(used)}，共 ${D.photos.length} 張</p><div class="meter"><i style="width:${Math.min(100, used / lim * 100)}%"></i></div>
+      ${used > lim ? '<p class="meta warn">超過你設的上限了，可以清掉一些舊照片。</p>' : ''}
+      ${free != null ? `<p class="meta">Google 帳號還剩 ${size(free)}（全部 ${size(q.limit)}，和 Gmail、Google 相簿共用）</p>` : ''}
+      <label>超過多少提醒我<select class="fld" id="limit">${[1, 2, 5, 10].map(n => `<option value="${n}"${n === limitGB() ? ' selected' : ''}>${n} GB</option>`).join('')}</select></label>
+      <h4>清理舊照片</h4>
+      <p class="meta">半年前的照片，每盆每月留一張；加星號的和每盆第一張不會刪。</p>
+      ${old.length ? `<button type="button" class="btn wide" data-a="clean">可以清掉 ${old.length} 張（${size(old.reduce((s, p) => s + p.size, 0))}）</button>` : '<p class="meta">目前沒有可以清的。</p>'}
+      <h4>在別的地方使用</h4>
+      <p class="meta">從 PlantLog 打開就不用設定。想把這一頁單獨加到主畫面，才需要複製連線資料貼過去；裡面有密碼，不要傳給別人。</p>
+      <button type="button" class="btn wide" data-a="copycfg">複製連線資料</button>
+      <button type="button" class="btn wide" data-a="close" style="margin-top:18px">關閉</button>`);
+}
+
+/* ---------- 動作 ---------- */
+let ttimer;
+function toast(t, ms = 2500) { const e = $('#toast'); e.textContent = t; e.classList.add('show'); clearTimeout(ttimer); ttimer = setTimeout(() => e.classList.remove('show'), ms); }
+async function edit(id, body, msg) {
+    try {
+        const r = await post({ photo: 'edit', id, ...body });
+        D.photos = D.photos.map(p => p.id === id ? r.photo : p);
+        saveD();
+        render();
+        if (msg) toast(msg);
+        if (body.ts || body.pid) loadCovers();
+    } catch (e) { toast(e.message, 4000); }
+}
+async function removePhotos(ids) {
+    for (let i = 0; i < ids.length; i += 10) {
+        if (ids.length > 10) toast(`刪除中 ${i} / ${ids.length}`, 60000);
+        const r = await post({ photo: 'del', ids: ids.slice(i, i + 10) });
+        const g = new Set(r.gone);
+        D.photos = D.photos.filter(p => !g.has(p.id));
+        r.gone.forEach(id => dbDel('full', id));
+        saveD();
+    }
+    render();
+    loadCovers();
+}
+let pickCtx = null;
+function choose(input) {
+    const r = route();
+    pickCtx = r.v === 'plant' ? { pid: r.pid } : r.v === 'shoot' ? { pid: (shootList()[0] || {}).id, shoot: true } : { import: true };
+    input.value = '';
+    input.click();
+}
+async function gotFiles(files, cam) {
+    if (!files.length || !pickCtx) return;
+    const c = pickCtx;
+    pickCtx = null;
+    if (c.import) {
+        const r = await intake(files, () => ({ stage: 'import', pid: null, name: '' }));
+        render();
+        return report(r, '讀到');
+    }
+    const name = nameOf(c.pid), r = await intake(files, () => ({ stage: 'up', pid: c.pid, name, ...(cam ? { ts: Date.now() } : {}) }));
+    if (r.added && !c.shoot) st.at[c.pid] = photosOf(c.pid)[0].id;
+    render();
+    c.shoot && r.added ? toast(`${name} 好了`) : report(r, '加入');
+    pump();
+}
+const actions = {
+    back() { const v = route(); go(v.v === 'cmp' ? `/p/${encodeURIComponent(v.pid)}` : '/'); },
+    open(d) { go(`/p/${encodeURIComponent(d.pid)}`); },
+    loc(d) { st.loc = d.v; writeJSON('plantphotos.loc', d.v); render(); },
+    sloc(d) { st.shootLoc = d.v; render(); },
+    shoot() { st.skip.clear(); st.shootLoc = ''; go('/shoot'); },
+    skip(d) { st.skip.add(d.pid); render(); },
+    unskip() { st.skip.clear(); render(); },
+    import() { go('/import'); },
+    cam() { choose($('#cam')); },
+    lib() { choose($('#lib')); },
+    cmp() { st.cmp = null; go(`/cmp/${encodeURIComponent(route().pid)}`); },
+    at(d) { st.at[route().pid] = d.id; render(); },
+    star() { const { ps, i } = current(route().pid), p = ps[i]; if (p) edit(p.id, { star: !p.star }); },
+    more: moreSheet,
+    close: closeSheet,
+    settings: settingsSheet,
+    retry: retryAll,
+    sel(d) { st.sel.has(d.id) ? st.sel.delete(d.id) : st.sel.add(d.id); render(); },
+    selday(d) {
+        const qs = importing().filter(q => (q.sure ? dayKey(q.ts) : 0) === +d.v), all = qs.every(q => st.sel.has(q.id));
+        qs.forEach(q => all ? st.sel.delete(q.id) : st.sel.add(q.id));
+        render();
+    },
+    async drop() {
+        const ids = importing().filter(q => st.sel.has(q.id)).map(q => q.id);
+        for (const id of ids) await dbDel('queue', id);
+        Q = Q.filter(q => !ids.includes(q.id));
+        st.sel.clear();
+        render();
+    },
+    assign() {
+        const qs = importing().filter(q => st.sel.has(q.id));
+        pickPlant(`這 ${qs.length} 張是哪一盆？`, [...new Set(qs.filter(q => q.sure).map(q => sod(q.ts)))], async p => {
+            for (const q of qs) { q.stage = 'up'; q.pid = p.id; q.name = p.name; await dbPut('queue', q.id, { ...q, going: false, err: null }).catch(() => {}); }
+            st.sel.clear();
+            render();
+            toast(`${qs.length} 張放進「${p.name}」`);
+            pump();
+        });
+    },
+    pick(d) { const p = plant(d.pid), f = picker && picker.fn; closeSheet(); picker = null; if (p && f) f(p); },
+    esave(d) {
+        const ts = new Date($('#eTs').value).getTime(), p = D.photos.find(x => x.id === d.id);
+        if (!ts || ts > Date.now() + 6e4) return toast('請選擇正確的時間');
+        const body = { memo: $('#eMemo').value.trim() };
+        if (localInput(p.ts) !== $('#eTs').value) body.ts = ts;
+        closeSheet();
+        edit(d.id, body, '已儲存');
+    },
+    emove(d) { pickPlant('換到哪一盆？', [], p => edit(d.id, { pid: p.id, name: p.name }, `已換到「${p.name}」`)); },
+    async edel(d) {
+        if (!confirm('刪除這張照片？會先放到 Google 雲端硬碟的垃圾桶，30 天內還可以救回檔案。')) return;
+        closeSheet();
+        try { await removePhotos([d.id]); toast('已刪除'); } catch (e) { toast(e.message, 4000); }
+    },
+    async clean() {
+        const old = oldOnes();
+        if (!confirm(`要清掉 ${old.length} 張半年前的照片嗎？會先放到 Google 雲端硬碟的垃圾桶，30 天後才會真的刪除、空出空間。`)) return;
+        closeSheet();
+        try { await removePhotos(old.map(p => p.id)); toast(`清掉 ${old.length} 張了`); } catch (e) { render(); toast(e.message, 4000); }
+    },
+    async copycfg() {
+        try { await navigator.clipboard.writeText(`${cfg.url}#${cfg.token}`); toast('已複製'); } catch (e) { toast('這個瀏覽器不能複製'); }
+    },
+    async connect() {
+        const m = /^(https:\/\/script\.google\.com\/\S+\/exec)#(.+)$/.exec($('#cfgText').value.trim());
+        if (!m) return toast('連線資料不完整，請重新複製', 4000);
+        cfg = { url: m[1], token: m[2] };
+        try {
+            await post({ photo: 'covers', pids: [] });
+            writeJSON('plantphotos.sync', cfg);
+            render();
+            load();
+        } catch (e) { cfg = null; toast(e.message, 4000); }
+    }
+};
+document.addEventListener('click', e => {
+    if (e.target.id === 'sheet') return closeSheet();
+    const b = e.target.closest('[data-a]');
+    if (b && actions[b.dataset.a]) actions[b.dataset.a](b.dataset);
+});
+document.addEventListener('change', e => {
+    const t = e.target;
+    if (t.id === 'cam' || t.id === 'lib') gotFiles([...t.files], t.id === 'cam');
+    else if (t.dataset.cmp) { st.cmp[t.dataset.cmp] = t.value; render(); }
+    else if (t.id === 'limit') { writeJSON('plantphotos.limit', +t.value); settingsSheet(); }
+});
+document.addEventListener('input', e => { if (e.target.id === 'find') pickList(e.target.value); });
+document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') closeSheet();
+    if (route().v === 'plant' && $('#sheet').hidden && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && $('.rail')) { e.preventDefault(); step(e.key === 'ArrowDown' ? 1 : -1); }
+});
+function step(n) { const r = route(), { ps, i } = current(r.pid), p = ps[i + n]; if (p) { st.at[r.pid] = p.id; render(); } }
+// 左右滑動切換日期：往右滑看更早的
+let sx = null, sy = 0;
+document.addEventListener('touchstart', e => { sx = e.touches.length === 1 && e.target.closest('#big') && route().v === 'plant' ? e.touches[0].clientX : null; sy = e.touches[0].clientY; }, { passive: true });
+document.addEventListener('touchend', e => {
+    if (sx == null || (window.visualViewport && visualViewport.scale > 1.05)) return;
+    const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+    sx = null;
+    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx > 0 ? 1 : -1);
+}, { passive: true });
+addEventListener('hashchange', () => { closeSheet(); render(); });
+addEventListener('online', retryAll);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !st.reading) { retryAll(); if ($('#sheet').hidden) load(); } });
+addEventListener('beforeunload', e => { if (waiting().some(q => q.going)) e.preventDefault(); });
+
+(async () => {
+    const l = readJSON('plantphotos.loc', 'in');
+    st.loc = LOC[l] ? l : 'in';
+    const [d, c, q] = await Promise.all([dbGet('kv', 'data'), dbGet('kv', 'covers'), dbAll('queue')]);
+    if (d) D = d;
+    if (c) covers = c;
+    Q = Q.concat(q.map(x => ({ ...x, going: false, err: null })));
+    render();
+    load().then(pump);
+})();
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {});
+})();
+</script>
+</body>
+</html>

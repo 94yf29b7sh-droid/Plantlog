@@ -154,7 +154,43 @@
         background: var(--surface);
         display: grid;
         place-items: center;
-        padding: 0
+        padding: 0;
+        color: inherit
+    }
+
+    .titlebar {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px
+    }
+
+    .titlebar h1 {
+        flex: 1;
+        min-width: 0
+    }
+
+    .icon-btn[hidden] {
+        display: none
+    }
+
+    a.btn {
+        color: inherit
+    }
+
+    .btn.block + .stats {
+        margin-top: 12px
+    }
+
+    a.banner, a.btn {
+        text-align: center;
+        text-decoration: none;
+        box-sizing: border-box
+    }
+
+    .banner.photo {
+        border-color: var(--water);
+        color: var(--water);
+        margin: 14px 0 0
     }
 
     .icon-btn svg {
@@ -1141,7 +1177,15 @@
             <span id="date"></span>
             <button type="button" id="syncStat" hidden></button>
         </div>
-        <h1 id="summary"></h1>
+        <div class="titlebar">
+            <h1 id="summary"></h1>
+            <a class="icon-btn" id="photoBtn" href="photos/" aria-label="植物照片" hidden>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M4 8.500h3.500l1.500-2.500h6l1.500 2.500H20v10.500H4z"/>
+                    <circle cx="12" cy="13.500" r="3.200"/>
+                </svg>
+            </a>
+        </div>
         <div class="bar">
             <div class="seg" id="seg">
                 <button type="button" data-filter="in">室內</button>
@@ -1453,6 +1497,7 @@
                 checkServer(data);
                 S.plants = data.plants;
                 S.logs = data.logs;
+                S.photo = data.photo || null;
                 for (const op of queue)
                     applyOp(S, op);
                 Store.save(S);
@@ -1512,6 +1557,7 @@
                 checkServer(data);
                 S.plants = data.plants;
                 S.logs = data.logs;
+                S.photo = data.photo || null;
                 Store.save(S);
                 sync.last = Date.now();
                 sync.error = null;
@@ -1529,6 +1575,8 @@
             if (!confirm(msg))
                 return;
             cfg = null;
+            S.photo = null;
+            Store.save(S);
             writeJSON(CFG_KEY, null);
             queue = [];
             writeJSON(QUEUE_KEY, queue);
@@ -1794,6 +1842,23 @@
             }
             return runs.join('、') + ' 月';
         }
+        /* ---------- 每月拍照提醒 ---------- */
+        // 從每月第一個週六（跟施肥日同一天）提醒到月底；當月任何一天拍過都算。2027 年 1 月開始
+        const PHOTO_START = new Date(2027, 0, 1).getTime();
+        function photoLeft(now = Date.now()) {
+            const d = new Date(now),
+                y = d.getFullYear(),
+                m = d.getMonth();
+            if (!S.photo || now < PHOTO_START || now < firstSat(y, m))
+                return 0;
+            const from = new Date(y, m, 1).getTime();
+            return S.plants.filter(p => !(S.photo[p.id] >= from)).length;
+        }
+        const photoHTML = () => {
+            const n = photoLeft();
+            return n ? `<a class="banner photo" href="photos/#/shoot">${new Date().getMonth() + 1} 月還有 ${n} 盆沒拍照，點這裡連續拍</a>` : '';
+        };
+
         const startOf = p => {
             const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(p.fs || '');
             return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : null;
@@ -2220,6 +2285,9 @@
             let html = filter === 'fert' ? fertHTML() : wxLine() + heatHTML() + coldHTML();
             if (filter !== 'fert' && fAlert)
                 html += `<button type="button" class="banner fert" data-filter="fert">${roundLabel(fr)} 施肥日：還有 ${fst.left} 盆，點這裡看</button>`;
+            if (filter !== 'fert')
+                html += photoHTML();
+            $('#photoBtn').hidden = !S.photo;
             html += groups.map(loc => {
                 const ps = S.plants.filter(p => p.loc === loc).map(p => ({
                     p,
@@ -2836,7 +2904,20 @@
                 pid: null
             };
         }
+        // 從照片頁跳回來補記：直接打開那盆（第一次開、還沒同步到植物時，等同步完再開）
+        let fromPhoto = (/^#\/p\/(.+)$/.exec(location.hash) || [])[1];
+        if (fromPhoto)
+            history.replaceState(null, '', location.pathname);
+        function openFromPhoto() {
+            const p = fromPhoto && plantById(decodeURIComponent(fromPhoto));
+            if (!p)
+                return;
+            fromPhoto = null;
+            filter = p.loc;
+            plantSheet(p.id);
+        }
         function refresh() {
+            openFromPhoto();
             render();
             if (sheet.mode === 'plant') {
                 if (typingIn('#sheet'))
@@ -2886,6 +2967,7 @@
                   <button type="button" class="btn small" data-edit="${p.id}">編輯</button>
                 </div>
                 ${p.note ? `<p class="note">${esc(p.note)}</p>` : ''}
+                ${S.photo ? `<a class="btn block" href="photos/#/p/${encodeURIComponent(p.id)}">${S.photo[p.id] ? `看照片（上次拍：${rel(S.photo[p.id])}）` : '拍第一張照片'}</a>` : ''}
                 <ul class="stats">${acts.map(a => `<li><span>${ACT[a]}</span><span>${rel(last(p.id, a))}</span></li>`).join('')}${nextHTML(p)}<li><span>近期${pa}間隔</span><span>${g.length >= AUTO_MIN_GAPS ? `${median(g).toFixed(1)} 天` : `紀錄滿 ${AUTO_MIN_GAPS + 1} 筆後顯示`}</span></li></ul>
                 ${p.loc === 'succ' ? `
                 <div class="wtitle"><h4>乾重／濕重</h4><button type="button" class="btn small" data-wedit>${sheet.wedit ? '完成' : '修改'}</button></div>
@@ -3068,6 +3150,7 @@
                 <p class="meta">戳了土還濕（多肉是秤了還比乾重重）就按「檢查」，會延後間隔的三分之一再提醒（至少 1 天，例如 5 天的植物延 2 天）。之後真的澆水，實際間隔會算進自動天數。</p>
                 <p class="meta">多肉濕重：澆水後 6～36 小時內第一次秤重，會自動存成新的濕重（剛澆完還在滴水，秤起來會偏重，所以不算）。濕重格子也可以自己改。</p>
                 <p class="meta">施肥：每月第一個週六是施肥日，前兩天開始在最上面提醒。哪些植物要施、用什麼濃度，看「施肥」分頁。</p>
+                ${S.photo ? '<p class="meta">拍照：每月第一個週六開始，提醒這個月還沒拍照的植物，拍完就消失。</p>' : ''}
                 <p class="meta">溫度提醒：每次打開 App 抓台中的天氣預報（下午 3 點後看明天）。夜間低溫低於植物的怕冷溫度，會提醒搬進室內；最高溫 ${HEAT_WARN}°C 以上提醒遮陰，${HEAT_MOVE}°C 以上提醒休眠組搬進室內。天氣資料來自 <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>（CC BY 4.0）。</p>
                 <p class="meta">目前共 ${S.plants.length} 項植物、${S.logs.length} 筆紀錄。</p>
                 <p class="meta">目前網址：${esc(location.origin + location.pathname)}</p>
@@ -3354,6 +3437,7 @@
                 runSync();
         });
 
+        openFromPhoto();
         render();
         renderSync();
         loadWx();

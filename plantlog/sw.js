@@ -1,6 +1,7 @@
 // 離線快取：先抓網路最新版，抓不到才用快取（改版後打開 App 就會更新）
-const CACHE = 'plantlog-v27';
-const ASSETS = ['./', './index.html', './manifest.webmanifest', './apple-touch-icon.png', './icon-192.png', './icon-512.png'];
+const CACHE = 'plantlog-v28';
+const ASSETS = ['./', './index.html', './manifest.webmanifest', './apple-touch-icon.png', './icon-192.png', './icon-512.png',
+  './photos/', './photos/manifest.webmanifest', './photos/apple-touch-icon.png', './photos/icon-192.png'];
 
 self.addEventListener('install', e => {
   // cache: 'reload'：安裝新版時不要用瀏覽器暫存的舊檔
