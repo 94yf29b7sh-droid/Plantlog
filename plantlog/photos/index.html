@@ -129,6 +129,8 @@ h2 { margin: 26px 0 8px; font-size: 17px }
 'use strict';
 const DAY = 864e5;
 const LOC = { in: '室內', out: '室外', succ: '多肉' };
+// 還沒指定植物、先傳上雲端請 Claude 分類的照片，都放在這個代號底下
+const INBOX = 'inbox';
 const LONG = 1200, QUALITY = .8, THUMB = 240;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -190,7 +192,7 @@ let covers = {};      // pid → {id, thumb}
 let Q = [];           // 還沒傳完（stage: up）或還沒指定植物（stage: import）的照片
 const st = { ready: false, busy: false, err: null, notOpen: false, loc: 'in', shootLoc: '', at: {}, sel: new Set(), skip: new Set(), cmp: null, reading: '' };
 const plant = id => D.plants.find(p => p.id === id) || null;
-const nameOf = pid => (plant(pid) || D.photos.find(p => p.pid === pid) || Q.find(q => q.pid === pid) || {}).name || '已移除的植物';
+const nameOf = pid => pid === INBOX ? '待分類' : (plant(pid) || D.photos.find(p => p.pid === pid) || Q.find(q => q.pid === pid) || {}).name || '已移除的植物';
 const waiting = () => Q.filter(q => q.stage === 'up');
 const importing = () => Q.filter(q => q.stage === 'import');
 function photosOf(pid) {
@@ -463,7 +465,7 @@ function thumbHTML(p, pid) {
 }
 function homeHTML() {
     const m = latestMap(), mis = missing();
-    const gone = Object.keys(m).filter(pid => !plant(pid));
+    const gone = Object.keys(m).filter(pid => pid !== INBOX && !plant(pid)), box = photosOf(INBOX).length;
     const list = st.loc === 'gone' ? gone.map(pid => ({ id: pid, name: nameOf(pid) })) : D.plants.filter(p => p.loc === st.loc);
     const mon = new Date().getMonth() + 1, im = importing().length;
     return `<div class="bar"><a class="icon" href="../" aria-label="回 PlantLog">${I.drop}</a><h1>植物照片</h1>
@@ -471,7 +473,8 @@ function homeHTML() {
       ${state()}
       ${D.plants.length ? `<section class="month"><b>${mis.length ? `${mon} 月還有 ${mis.length} 盆沒拍` : `${mon} 月都拍到了`}</b>
         <p class="meta">共 ${D.plants.length} 盆，累積 ${D.photos.length + waiting().length} 張照片</p>
-        <div class="two">${mis.length ? '<button type="button" class="btn go" data-a="shoot">連續拍</button>' : ''}<button type="button" class="btn" data-a="import">${im ? `匯入中 ${im} 張` : '匯入舊照片'}</button></div></section>
+        <div class="two">${mis.length ? '<button type="button" class="btn go" data-a="shoot">連續拍</button>' : ''}<button type="button" class="btn" data-a="import">${im ? `匯入中 ${im} 張` : '匯入舊照片'}</button></div>
+        ${box ? `<button type="button" class="btn wide" style="margin-top:10px" data-a="open" data-pid="${INBOX}">待分類 ${box} 張</button>` : ''}</section>
       <div class="seg">${Object.entries(LOC).map(([k, n]) => `<button type="button" data-a="loc" data-v="${k}" class="${st.loc === k ? 'on' : ''}">${n}</button>`).join('')}${gone.length ? `<button type="button" data-a="loc" data-v="gone" class="${st.loc === 'gone' ? 'on' : ''}">已移除</button>` : ''}</div>
       <div class="grid">${list.map(p => `<button type="button" class="card" data-a="open" data-pid="${esc(p.id)}">${thumbHTML(m[p.id], p.id)}<span class="nm">${esc(p.name)}</span><span class="when">${m[p.id] ? rel(m[p.id].ts) : ''}</span></button>`).join('')}</div>`
       : `<p class="meta">${st.ready ? (st.err || st.notOpen ? '' : '還沒有植物，請先在 PlantLog 新增。') : '載入中'}</p>`}`;
@@ -502,7 +505,8 @@ function plantHTML({ pid }) {
       <div class="view"><div class="big" id="big"></div><nav class="rail" aria-label="拍照日期"><ol>${rail}</ol></nav></div>`
       : '<p class="meta" style="margin:28px 0">還沒有照片。拍第一張，或把手機裡的舊照片一次選進來，日期會自動帶入。</p>'}
       ${plant(pid) ? `<div class="two"><button type="button" class="btn go" data-a="cam">拍一張</button><button type="button" class="btn" data-a="lib">從相簿加入</button></div>` : ''}
-      ${ps.length > 1 ? '<button type="button" class="btn wide" style="margin-top:10px" data-a="cmp">前後比較</button>' : ''}
+      ${pid === INBOX && p ? `<p class="meta" style="margin-top:12px">傳完後跟 Claude 說「幫我分類」。也可以自己指定：</p>${p.stage ? '' : `<button type="button" class="btn go wide" data-a="emove" data-id="${p.id}">這張是哪一盆</button>`}` : ''}
+      ${ps.length > 1 && pid !== INBOX ? '<button type="button" class="btn wide" style="margin-top:10px" data-a="cmp">前後比較</button>' : ''}
       ${careHTML(pid)}`;
 }
 function cmpHTML({ pid }) {
@@ -538,6 +542,7 @@ function importHTML() {
     return `<div class="bar"><button type="button" class="icon" data-a="back" aria-label="返回">${I.back}</button><h1>匯入舊照片</h1></div>
       ${im.length ? `<p class="meta">點選同一盆的照片，再按下面的按鈕指定植物。還剩 ${im.length} 張。</p>` : `<p class="meta">一次選很多張也可以，會照拍攝日期排好，再指定是哪一盆。照片會先縮小再上傳，手機裡的原圖不會動。</p>`}
       <button type="button" class="btn ${im.length ? '' : 'go '}wide" data-a="lib" style="margin-top:10px">${im.length ? '再選一些照片' : '選擇照片'}</button>
+      ${im.length && !n ? `<button type="button" class="btn go wide" data-a="toinbox" style="margin-top:10px">${im.length} 張全部上傳，請 Claude 分類</button>` : ''}
       ${[...days].map(([k, qs]) => `<div class="dayhead"><b>${k ? full(k) : '沒有拍攝日期'}</b><button type="button" data-a="selday" data-v="${k}">${qs.every(q => st.sel.has(q.id)) ? '取消' : `全選 ${qs.length} 張`}</button></div>
         <div class="grid pick">${qs.map(q => `<button type="button" data-a="sel" data-id="${q.id}" class="${st.sel.has(q.id) ? 'on' : ''}" aria-pressed="${st.sel.has(q.id)}" aria-label="${full(q.ts)}的照片"><span class="ph"><img src="${q.thumb}" alt=""></span></button>`).join('')}</div>`).join('')}
       ${n ? `<div style="height:90px"></div><div class="dock"><div><button type="button" class="btn red" data-a="drop">不匯入</button><button type="button" class="btn go" data-a="assign">${n} 張，指定植物</button></div></div>` : ''}`;
@@ -716,6 +721,18 @@ const actions = {
             pump();
         });
     },
+    async toinbox() {
+        const qs = importing();
+        for (const q of qs) {
+            q.stage = 'up'; q.pid = INBOX; q.name = '待分類';
+            if (!q.sure) q.memo = '日期待確認';
+            await dbPut('queue', q.id, { ...q, going: false, err: null }).catch(() => {});
+        }
+        st.sel.clear();
+        render();
+        showProgress();
+        pump();
+    },
     pick(d) { const p = plant(d.pid), f = picker && picker.fn; closeSheet(); picker = null; if (p && f) f(p); },
     esave(d) {
         const ts = new Date($('#eTs').value).getTime(), p = D.photos.find(x => x.id === d.id);
@@ -725,7 +742,7 @@ const actions = {
         closeSheet();
         edit(d.id, body, '已儲存');
     },
-    emove(d) { pickPlant('換到哪一盆？', [], p => edit(d.id, { pid: p.id, name: p.name }, `已換到「${p.name}」`)); },
+    emove(d) { const o = D.photos.find(x => x.id === d.id); pickPlant('換到哪一盆？', o ? [sod(o.ts)] : [], p => edit(d.id, { pid: p.id, name: p.name }, `已換到「${p.name}」`)); },
     async edel(d) {
         if (!confirm('刪除這張照片？會先放到 Google 雲端硬碟的垃圾桶，30 天內還可以救回檔案。')) return;
         closeSheet();
