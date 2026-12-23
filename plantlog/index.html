@@ -1972,12 +1972,12 @@
                 const [name, ratio] = k.split('｜');
                 const list = groups[k].sort((a, b) => !!a.done - !!b.done);
                 return `<section class="group"><h2>${esc(name)} ${RATIO[ratio]}${GRAMS[ratio] ? `（${GRAMS[ratio]}）` : ''}</h2><div class="rows">${list.map(({p, plan, done}) => `<div class="frow">
-                    <button type="button" class="txt" data-open="${p.id}"><span class="name">${esc(p.name)}</span><span class="meta">${LOC[p.loc]}${plan.winter ? '，冬季濃度' : ''}${done ? `，${fmt(done.ts)} 已施` : ''}</span></button>
+                    <button type="button" class="txt" data-open="${p.id}"><span class="name">${esc(p.name)}</span><span class="meta">${placeText(p)}${plan.winter ? '，冬季濃度' : ''}${done ? `，${fmt(done.ts)} 已施` : ''}</span></button>
                     ${done ? '<span class="quick done">已施 ✓</span>' : `<button type="button" class="quick fert" data-log="${p.id}" data-act="fert">施肥</button>`}
                   </div>`).join('')}</div></section>`;
             }).join('');
             if (st.skip.length)
-                html += `<details class="skip"><summary>這次不施（${st.skip.length} 盆）</summary><div class="rows">${st.skip.map(({p, why}) => `<div class="frow"><button type="button" class="txt" data-open="${p.id}"><span class="name">${esc(p.name)}</span><span class="meta">${LOC[p.loc]}，${why}</span></button></div>`).join('')}</div></details>`;
+                html += `<details class="skip"><summary>這次不施（${st.skip.length} 盆）</summary><div class="rows">${st.skip.map(({p, why}) => `<div class="frow"><button type="button" class="txt" data-open="${p.id}"><span class="name">${esc(p.name)}</span><span class="meta">${placeText(p)}，${why}</span></button></div>`).join('')}</div></details>`;
             html += `<p class="meta" style="margin:16px 4px">下一次 ${roundLabel(nr)}：${nst.due.length} 盆。每盆的濃度和月份在植物的「編輯」裡改。</p>`;
             return html;
         }
@@ -2038,6 +2038,11 @@
         const DAYOUT_KEY = 'plantlog.dayout';
         let dayOut = readJSON(DAYOUT_KEY, {});
         let cold = null;
+        // 按過「搬進室內」的室外植物，暫時顯示在室內分頁；搬回去（或白天搬出去曬）就自動回到室外分頁
+        // 植物設定裡的分頁不會被改掉，才能繼續提醒搬回室外；多肉留在多肉分頁（要秤重），只多寫「暫時搬進室內」
+        const isInside = p => p.loc !== 'in' && !!moved[p.id] && dayOut[p.id] !== isoDay(Date.now());
+        const pageOf = p => p.loc === 'out' && isInside(p) ? 'in' : p.loc;
+        const placeText = p => LOC[p.loc] + (isInside(p) ? '（暫時搬進室內）' : '');
         const coldRule = p => p.loc === 'in' ? null : COLD_RULES.find(r => r.re.test(p.name) && (!r.kind || r.kind === p.kind)) || null;
         // 第 n 個晚上的最低溫（0＝今晚，看的是隔天清晨的最低溫）；凌晨 5 點前還算前一晚
         function nightMin(n) {
@@ -2284,7 +2289,7 @@
                     b.innerHTML = '施肥' + (fAlert ? `<span class="badge">${fst.left}</span>` : '');
                     return;
                 }
-                const ss = S.plants.filter(p => p.loc === loc).map(p => status(p).st);
+                const ss = S.plants.filter(p => pageOf(p) === loc).map(p => status(p).st);
                 const nLate = ss.filter(x => x === 'late').length,
                     nDue = ss.filter(x => x === 'due').length;
                 b.classList.toggle('on', loc === filter);
@@ -2299,7 +2304,7 @@
                 html += photoHTML();
             $('#photoBtn').hidden = !S.photo;
             html += groups.map(loc => {
-                const ps = S.plants.filter(p => p.loc === loc).map(p => ({
+                const ps = S.plants.filter(p => pageOf(p) === loc).map(p => ({
                     p,
                     ...status(p)
                 })).sort((a, b) => b.score - a.score);
@@ -2324,6 +2329,8 @@
             st === 'due' ? (p.loc === 'succ' && a === 'water' ? '該檢查' : DUE_WORD[a]) : st === 'late' ? `太久沒${ACT[a]}` : `天前${ACT[a]}`;
             const hot = word && st === 'due';
             const parts = p.name === KIND[p.kind] || p.loc === 'succ' ? [] : [KIND[p.kind]];
+            if (isInside(p))
+                parts.unshift('暫時搬進室內');
             if (byWeight)
                 parts.push(`${rel(last(p.id, a))}${ACT[a]}`);
             else if (iv)
@@ -2923,7 +2930,7 @@
             if (!p)
                 return;
             fromPhoto = null;
-            filter = p.loc;
+            filter = pageOf(p);
             plantSheet(p.id);
         }
         function refresh() {
@@ -2968,7 +2975,7 @@
             openSheet(`
                 <div class="sh-head">
                   <div><h3>${esc(p.name)}${p.qty > 1 ? `<span class="qty">×${p.qty}</span>` : ''}</h3>
-                  <div class="meta">${LOC[p.loc]}，${KIND[p.kind]}${iv ? `，${isAuto(p) ? '自動：' : ''}${every(iv)}${pa}` : ''}</div>
+                  <div class="meta">${placeText(p)}，${KIND[p.kind]}${iv ? `，${isAuto(p) ? '自動：' : ''}${every(iv)}${pa}` : ''}</div>
                   ${p.auto && !isAuto(p) ? `<div class="meta">自動天數要等${pa}紀錄滿 ${AUTO_MIN_GAPS + 1} 筆才開始算，${p.interval ? `目前先用 ${p.interval} 天` : '目前不提醒'}</div>` : ''}
                   <div class="meta">施肥：${RATIO[p.fr] ? `${esc(fertName(p))} ${ruleText(p)}${(() => {
                       const n = nextFertOf(p);
