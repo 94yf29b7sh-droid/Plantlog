@@ -1504,6 +1504,7 @@
                 sync.last = Date.now();
                 sync.error = null;
                 sync.busy = false;
+                migrateMoves();
                 refresh();
             } catch (e) {
                 sync.error = e.message;
@@ -2033,10 +2034,67 @@
             MOVED_KEY = 'plantlog.moved';
         const WX_URL = 'https://api.open-meteo.com/v1/forecast?latitude=24.15&longitude=120.67&daily=temperature_2m_min,temperature_2m_max&timezone=Asia%2FTaipei&forecast_days=6';
         let wx = readJSON(WX_KEY, null);
-        let moved = readJSON(MOVED_KEY, {}); // 已搬進室內的植物（只存在這支手機）
-        // 「只搬晚上」的植物在室內期間，白天暫時搬出去曬太陽的日期（只存在這支手機）；傍晚會提醒搬回來
-        const DAYOUT_KEY = 'plantlog.dayout';
-        let dayOut = readJSON(DAYOUT_KEY, {});
+        // 搬進搬出記成「紀錄」，跟澆水一樣同步到試算表，每支手機看到的都一致（2026/12/24）
+        // 動作代碼直接用中文，試算表的 Apps Script 不用改
+        const MV = {
+            in: '搬進室內',
+            out: '搬回室外',
+            dayout: '白天搬出去曬',
+            dayin: '傍晚搬回室內'
+        };
+        const MV_ACTS = Object.values(MV);
+        const MV_UNDO = 10 * 60e3; // 這麼久以內又按回來，當作按錯，直接刪掉剛剛那筆
+        let moved = {}; // 已搬進室內的植物（從紀錄算出來）
+        let dayOut = {}; // 「只搬晚上」的植物，白天暫時搬出去曬太陽的日期；傍晚會提醒搬回來
+        // 舊版只存在自己手機裡的搬進狀態：第一次同步後轉成紀錄，超過 7 天的當作過期不轉
+        let oldMoved = readJSON(MOVED_KEY, null);
+        const oldValid = () => Object.keys(oldMoved || {}).filter(id => Date.now() - oldMoved[id] < 7 * DAY && plantById(id) && !lastMove(id));
+        function lastMove(pid) {
+            let m = null;
+            for (const l of S.logs)
+                if (l.pid === pid && MV_ACTS.includes(l.act) && (!m || l.ts >= m.ts))
+                    m = l;
+            return m;
+        }
+        function computeMoves() {
+            moved = {};
+            dayOut = {};
+            const m = {};
+            for (const l of S.logs)
+                if (MV_ACTS.includes(l.act) && (!m[l.pid] || l.ts >= m[l.pid].ts))
+                    m[l.pid] = l;
+            for (const id in m) {
+                if (m[id].act === MV.out)
+                    continue;
+                moved[id] = m[id].ts;
+                if (m[id].act === MV.dayout)
+                    dayOut[id] = isoDay(m[id].ts);
+            }
+            for (const id of oldValid())
+                moved[id] = oldMoved[id];
+        }
+        function setMove(pid, act) {
+            const l = lastMove(pid);
+            const undoable = l && Date.now() - l.ts < MV_UNDO && (l.act === MV.in && act === MV.out || l.act === MV.out && act === MV.in);
+            if (undoable)
+                removeLog(l.id);
+            else
+                addLog(pid, act, Date.now());
+            computeMoves();
+            // 刪掉後狀態還是不對（例如之前就有同樣的紀錄），就老實再記一筆
+            if (undoable && !!moved[pid] !== (act !== MV.out))
+                addLog(pid, act, Date.now());
+        }
+        function migrateMoves() {
+            if (!oldMoved)
+                return;
+            const ids = oldValid();
+            for (const id of ids)
+                addLog(id, MV.in, oldMoved[id]);
+            oldMoved = null;
+            writeJSON(MOVED_KEY, null);
+            writeJSON('plantlog.dayout', null);
+        }
         let cold = null;
         // 按過「搬進室內」的室外植物，暫時顯示在室內分頁；搬回去（或白天搬出去曬）就自動回到室外分頁
         // 植物設定裡的分頁不會被改掉，才能繼續提醒搬回室外；多肉留在多肉分頁（要秤重），只多寫「暫時搬進室內」
@@ -2076,9 +2134,6 @@
             if (t0 == null)
                 return null;
             const t1 = nightMin(1);
-            for (const id in moved)
-                if (!plantById(id))
-                    delete moved[id];
             const ps = S.plants.map(p => ({
                 p,
                 r: coldRule(p)
@@ -2226,32 +2281,21 @@
             return h + (tips.length ? `<ul class="tips">${tips.map(t => `<li>${t}</li>`).join('')}</ul>` : '');
         }
         function toggleMove(pid) {
-            if (moved[pid])
-                delete moved[pid];
-            else
-                moved[pid] = Date.now();
-            delete dayOut[pid];
-            writeJSON(MOVED_KEY, moved);
-            writeJSON(DAYOUT_KEY, dayOut);
+            setMove(pid, moved[pid] ? MV.out : MV.in);
             refresh();
         }
         function moveAll(dir) {
             if (!cold)
                 return;
-            const today = isoDay(Date.now());
+            const go = (list, act) => list.forEach(x => setMove(x.p.id, act));
             if (dir === 'in')
-                cold.bring.forEach(x => moved[x.p.id] = moved[x.p.id] || Date.now());
+                go(cold.bring.filter(x => !moved[x.p.id]), MV.in);
             else if (dir === 'day')
-                cold.outing.forEach(x => dayOut[x.p.id] = today);
+                go(cold.outing, MV.dayout);
             else if (dir === 'dayin')
-                cold.dayIn.forEach(x => delete dayOut[x.p.id]);
+                go(cold.dayIn, MV.dayin);
             else
-                cold.back.forEach(x => {
-                    delete moved[x.p.id];
-                    delete dayOut[x.p.id];
-                });
-            writeJSON(MOVED_KEY, moved);
-            writeJSON(DAYOUT_KEY, dayOut);
+                go(cold.back, MV.out);
             refresh();
         }
         function coldMeta(p) {
@@ -2267,6 +2311,7 @@
                 pending = true;
                 return;
             }
+            computeMoves();
             cold = coldInfo();
             const now = new Date();
             $('#date').textContent = `${now.getMonth() + 1}月${now.getDate()}日 星期${'日一二三四五六'[now.getDay()]}`;
@@ -3288,11 +3333,7 @@
                 moveAll(d.moveAll);
             else if (d.dayout || d.dayin) {
                 // 只搬晚上的植物：白天搬出去曬／傍晚搬回室內，室內模式不變
-                if (d.dayout)
-                    dayOut[d.dayout] = isoDay(Date.now());
-                else
-                    delete dayOut[d.dayin];
-                writeJSON(DAYOUT_KEY, dayOut);
+                setMove(d.dayout || d.dayin, d.dayout ? MV.dayout : MV.dayin);
                 refresh();
             }
             else if (d.moveSheet) {
@@ -3454,6 +3495,9 @@
                 runSync();
         });
 
+        if (!cfg)
+            migrateMoves();
+        computeMoves();
         openFromPhoto();
         render();
         renderSync();
