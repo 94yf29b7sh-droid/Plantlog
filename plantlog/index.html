@@ -1990,7 +1990,12 @@
         // 其他的搬進來就待整波寒流，等今晚低溫回到「自己的門檻＋BACK_MARGIN」以上才搬出去
         // kind：只對這種種法的植物（例如水耕的白斑黃金葛比土耕的怕冷）
         // back：搬進來之後，晚上最低溫要連 BACK_NIGHTS 晚到這個溫度才提醒搬回室外；沒寫就是「門檻＋BACK_MARGIN」（2026/12/21 10°C 組改成 14°C）
+        // 玉女是剛修根上板的 2 寸小苗，比其他鹿角蕨怕冷，要排在「鹿角蕨」那一行前面（2026/12/24）
         const COLD_RULES = [{
+                re: /玉女/,
+                t: 15,
+                back: 15
+            }, {
                 re: /粗肋草|鉑金蔓綠絨|Birkin|金塊蔓綠絨|白斑龜背芋/,
                 t: 10,
                 back: 14
@@ -2160,7 +2165,8 @@
             const parts = [`今晚最低 <b>${lo}°</b>`];
             if (hi != null)
                 parts[pm ? 'push' : 'unshift'](`${pm ? '明天' : '今天'}最高 <b>${hi}°</b>`);
-            const tmax = Math.max(0, ...S.plants.map(p => coldRule(p)).filter(Boolean).map(r => r.t));
+            // 已經搬進室內、整波寒流都不出去的不算，不然會一直提醒已經搬好的植物
+            const tmax = Math.max(0, ...S.plants.map(p => ({p, r: coldRule(p)})).filter(x => x.r && (x.r.day || !moved[x.p.id])).map(x => x.r.t));
             const base = Date.now() - 5 * 3600e3;
             let ahead = '';
             for (let k = 1; k <= 3; k++) {
