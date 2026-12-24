@@ -2102,11 +2102,13 @@
         const pageOf = p => p.loc === 'out' && isInside(p) ? 'in' : p.loc;
         const placeText = p => LOC[p.loc] + (isInside(p) ? '（暫時搬進室內）' : '');
         const coldRule = p => p.loc === 'in' ? null : COLD_RULES.find(r => r.re.test(p.name) && (!r.kind || r.kind === p.kind)) || null;
-        // 第 n 個晚上的最低溫（0＝今晚，看的是隔天清晨的最低溫）；凌晨 5 點前還算前一晚
+        // 第 n 個晚上的最低溫（0＝今晚，看的是隔天清晨的最低溫）。過了午夜就換成「今天晚上」，半夜打開也看得到當天要不要搬
+        const smallHours = () => new Date().getHours() < 5;
+        const tonight = () => smallHours() ? '今天晚上' : '今晚';
         function nightMin(n) {
             if (!wx || !wx.time)
                 return null;
-            const i = wx.time.indexOf(isoDay(Date.now() - 5 * 3600e3 + (n + 1) * DAY));
+            const i = wx.time.indexOf(isoDay(Date.now() + (n + 1) * DAY));
             return i < 0 || wx.min[i] == null ? null : Math.round(wx.min[i]);
         }
         async function loadWx(force) {
@@ -2150,7 +2152,8 @@
                 }
                 return true;
             };
-            const back = ps.filter(x => moved[x.p.id] && warmNights(x));
+            // 半夜不提醒搬出去，等天亮再說
+            const back = smallHours() ? [] : ps.filter(x => moved[x.p.id] && warmNights(x));
             const bring = bring0.filter(x => !(moved[x.p.id] && dayOut[x.p.id] === isoDay(Date.now())));
             // 只搬晚上的：還不到可以整個搬回去，但今天白天夠暖（最高 DAY_OK 以上），才提醒白天搬出去曬
             const hi = dayMax(0),
@@ -2226,12 +2229,12 @@
                 return '';
             const pm = afternoon(),
                 hi = dayMax(pm ? 1 : 0);
-            const parts = [`今晚最低 <b>${lo}°</b>`];
+            const parts = [`${tonight()}最低 <b>${lo}°</b>`];
             if (hi != null)
                 parts[pm ? 'push' : 'unshift'](`${pm ? '明天' : '今天'}最高 <b>${hi}°</b>`);
             // 已經搬進室內、整波寒流都不出去的不算，不然會一直提醒已經搬好的植物
             const tmax = Math.max(0, ...S.plants.map(p => ({p, r: coldRule(p)})).filter(x => x.r && (x.r.day || !moved[x.p.id])).map(x => x.r.t));
-            const base = Date.now() - 5 * 3600e3;
+            const base = Date.now();
             let ahead = '';
             for (let k = 1; k <= 3; k++) {
                 const t = nightMin(k);
@@ -2250,7 +2253,7 @@
             let h = '';
             if (c.bring.length) {
                 const left = c.bring.filter(x => !moved[x.p.id]).length;
-                h += `<div class="cold"><b>今晚最低 ${c.t0}°C，${left ? '傍晚要搬進室內' : '都搬進來了'}</b>
+                h += `<div class="cold"><b>${tonight()}最低 ${c.t0}°C，${left ? '傍晚要搬進室內' : '都搬進來了'}</b>
                   <div class="chips">${c.bring.map(x => `<button type="button" class="chip${moved[x.p.id] ? ' on' : ''}" data-move="${x.p.id}">${moved[x.p.id] ? '✓ ' : ''}${nm(x)}<small>${x.r.t}°</small></button>`).join('')}</div>
                   ${left > 1 ? '<button type="button" class="btn small" data-move-all="in">全部都搬好了</button>' : ''}
                   <p class="meta">搬好點一下打勾；小字是它低於幾度要搬</p></div>`;
