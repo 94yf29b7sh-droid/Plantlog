@@ -729,6 +729,53 @@
         margin: 8px 0 0
     }
 
+    .fold summary {
+        position: relative;
+        padding-right: 28px;
+        cursor: pointer;
+        list-style: none
+    }
+
+    .fold summary::-webkit-details-marker {
+        display: none
+    }
+
+    .fold summary::after {
+        content: '';
+        position: absolute;
+        right: 6px;
+        top: 6px;
+        width: 8px;
+        height: 8px;
+        border: solid var(--water);
+        border-width: 0 2px 2px 0;
+        transform: rotate(45deg)
+    }
+
+    .fold[open] summary::after {
+        top: 10px;
+        transform: rotate(-135deg)
+    }
+
+    .fold summary b {
+        margin-bottom: 4px
+    }
+
+    .fold .cnt {
+        font-size: 14px;
+        color: var(--muted)
+    }
+
+    .fold .cnt em {
+        font-style: normal;
+        font-weight: 600;
+        color: var(--water)
+    }
+
+    .fold .chips {
+        margin-top: 12px
+    }
+
     .chips {
         display: flex;
         flex-wrap: wrap;
@@ -2245,6 +2292,12 @@
             }
             return `<p class="wxline">${parts.join('　')}${ahead}</p>`;
         }
+        // 「要搬進室內」那一塊有沒有點開：預設收合；打勾或同步會重畫畫面，要記住才不會自己收起來
+        let coldOpen = false;
+        document.addEventListener('toggle', e => {
+            if (e.target.matches && e.target.matches('details.cold') && e.target.isConnected)
+                coldOpen = e.target.open;
+        }, true);
         function coldHTML() {
             const c = cold;
             if (!c)
@@ -2253,10 +2306,13 @@
             let h = '';
             if (c.bring.length) {
                 const left = c.bring.filter(x => !moved[x.p.id]).length;
-                h += `<div class="cold"><b>${tonight()}最低 ${c.t0}°C，${left ? '傍晚要搬進室內' : '都搬進來了'}</b>
+                const todo = c.bring.filter(x => !moved[x.p.id]).map(nm).join('、');
+                // 收合時只看得到標題、幾盆已搬／未搬，未搬的列出名字才不會漏掉；點開才有打勾的按鈕
+                h += `<details class="cold fold"${coldOpen ? ' open' : ''}><summary><b>${tonight()}最低 ${c.t0}°C，${left ? '傍晚要搬進室內' : '都搬進來了'}</b>
+                  <span class="cnt">${left ? `已搬 ${c.bring.length - left}，<em>未搬 ${left}：${todo}</em>` : `共 ${c.bring.length} 盆`}</span></summary>
                   <div class="chips">${c.bring.map(x => `<button type="button" class="chip${moved[x.p.id] ? ' on' : ''}" data-move="${x.p.id}">${moved[x.p.id] ? '✓ ' : ''}${nm(x)}<small>${x.r.t}°</small></button>`).join('')}</div>
                   ${left > 1 ? '<button type="button" class="btn small" data-move-all="in">全部都搬好了</button>' : ''}
-                  <p class="meta">搬好點一下打勾；小字是它低於幾度要搬</p></div>`;
+                  <p class="meta">搬好點一下打勾；小字是它低於幾度要搬</p></details>`;
             }
             if (c.outing.length)
                 h += `<div class="cold back"><b>白天搬回陽台曬太陽</b>
