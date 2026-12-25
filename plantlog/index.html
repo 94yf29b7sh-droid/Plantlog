@@ -2356,7 +2356,7 @@
                     p,
                     ...status(p)
                 })).sort((a, b) => b.score - a.score);
-                const body = ps.length ? `<div class="rows">${ps.map(x => x.p.loc === 'succ' ? `<div class="srow">${rowHTML(x)}${x.p.kind === 'soil' ? qweighHTML(x.p) : ''}</div>` : rowHTML(x)).join('')}</div>`
+                const body = ps.length ? `<div class="rows">${ps.map(x => isWeigh(x.p) ? `<div class="srow">${rowHTML(x)}${x.p.kind === 'soil' ? qweighHTML(x.p) : ''}</div>` : rowHTML(x)).join('')}</div>`
                 : `<p class="empty">${LOC[loc]}還沒有植物。${loc === 'succ' ? '打開植物按「編輯」，把分頁改成多肉；或到右上角設定新增。' : '到右上角設定新增。'}</p>`;
                 return `<section class="group"><h2>${LOC[loc]}</h2>${body}</section>`;
             }).join('');
@@ -2374,9 +2374,9 @@
             const fill = byWeight ? wfill : st === 'none' || !due ? 0 : Math.max(0, 1 - d / due);
             const big = byWeight ? `${Math.max(0, Math.min(100, pct))}%` : d == null ? '—' : d === 0 ? '今天' : d;
             const small = word ? word : byWeight ? '含水' : d == null ? '還沒紀錄' : d === 0 ? `已${ACT[a]}` :
-            st === 'due' ? (p.loc === 'succ' && a === 'water' ? '該檢查' : DUE_WORD[a]) : st === 'late' ? `太久沒${ACT[a]}` : `天前${ACT[a]}`;
+            st === 'due' ? (isWeigh(p) && a === 'water' ? '該檢查' : DUE_WORD[a]) : st === 'late' ? `太久沒${ACT[a]}` : `天前${ACT[a]}`;
             const hot = word && st === 'due';
-            const parts = p.name === KIND[p.kind] || p.loc === 'succ' ? [] : [KIND[p.kind]];
+            const parts = p.name === KIND[p.kind] || isWeigh(p) ? [] : [KIND[p.kind]];
             if (isInside(p))
                 parts.unshift('暫時搬進室內');
             if (byWeight)
@@ -2390,7 +2390,7 @@
             } else if (p.kind === 'soil') {
                 const c = last(p.id, 'check'),
                     w = last(p.id, 'water');
-                const wl = p.loc === 'succ' ? lastWeigh(p) : null;
+                const wl = isWeigh(p) ? lastWeigh(p) : null;
                 if (wl)
                     meta += `${meta ? '，' : ''}${rel(wl.ts)}秤 ${wl.g}g${pctText(p, wl.g)}`;
                 else if (c != null && (w == null || c > w))
@@ -2399,7 +2399,7 @@
             const f = last(p.id, 'fert');
             if (f != null)
                 meta += `${meta ? '，' : ''}${rel(f)}施肥`;
-            if (p.loc === 'succ' && dryStale(p))
+            if (isWeigh(p) && dryStale(p))
                 meta += `${meta ? '，' : ''}乾重待更新`;
             return `<div class="row s-${st}">
                 <div class="gauge"><i style="height:${Math.round(fill * 100)}%"></i></div>
@@ -2409,7 +2409,7 @@
                 </button>
                 <div class="btns">
                   <button type="button" class="quick" data-log="${p.id}" data-act="${a}">${ACT[a]}</button>
-                  ${p.loc === 'succ' && p.kind === 'soil' ? ''
+                  ${isWeigh(p) && p.kind === 'soil' ? ''
                   : p.kind === 'soil' ? `<button type="button" class="quick fert" data-log="${p.id}" data-act="check">檢查</button>`
                   : `<button type="button" class="quick fert" data-log="${p.id}" data-act="fert">施肥</button>`}
                 </div>
@@ -2452,7 +2452,7 @@
                 refresh();
             };
             // 多肉按「澆水」時，如果剛秤過（12 小時內），看要不要順便更新乾重
-            const recent = act === 'water' && p.loc === 'succ' ? weighBefore(p, ts, 12 * 36e5) : null;
+            const recent = act === 'water' && isWeigh(p) ? weighBefore(p, ts, 12 * 36e5) : null;
             const ask = recent ? dryAsk(p, recent.g) : null;
             if (ask)
                 return toast(`${p.name} 已澆水。${ask}`, undo, {
@@ -2668,7 +2668,7 @@
             : `含水約 ${pct}%，距離乾重還有 ${Math.round((now - dry) * 10) / 10}g。`;
             return {
                 pct,
-                text: text + (p.loc === 'succ' ? ruleHint(p, pct) : '')
+                text: text + (isWeigh(p) ? ruleHint(p, pct) : '')
             };
         }
 
@@ -2723,6 +2723,16 @@
                     wait: 4
                 }
             }, {
+                // 山烏龜（塊根）：乾透才澆；冬季 12–2 月乾透後再等 3 天。落葉休眠時不要照提醒澆
+                re: /山烏龜/,
+                kind: '山烏龜',
+                pct: 3,
+                wait: 0,
+                winter: {
+                    pct: 3,
+                    wait: 3
+                }
+            }, {
                 re: /花肉肉|花月夜/,
                 kind: '花月夜',
                 pct: 5,
@@ -2732,6 +2742,9 @@
                     wait: 3
                 }
             }];
+        // 不在多肉分頁、但也用秤重判斷的植物：名稱對到就有秤重格子和含水量，分頁不用改（2026/12/25 圓葉山烏龜放室內）
+        const WEIGH_NAMES = /山烏龜/;
+        const isWeigh = p => p.loc === 'succ' || WEIGH_NAMES.test(p.name);
         const SUCC_DEFAULT = {
             kind: '玉露',
             pct: 10,
@@ -2821,7 +2834,7 @@
         };
         // 回傳 null 代表資料不夠（沒乾重／濕重、澆水後還沒秤過），就照原本的天數提醒
         function succStatus(p) {
-            if (p.loc !== 'succ' || p.kind !== 'soil')
+            if (!isWeigh(p) || p.kind !== 'soil')
                 return null;
             const dry = wnum(p.dry),
                 wet = wnum(p.wet);
@@ -3034,7 +3047,7 @@
                 ${p.note ? `<p class="note">${esc(p.note)}</p>` : ''}
                 ${S.photo ? `<a class="btn block" href="photos/#/p/${encodeURIComponent(p.id)}">${S.photo[p.id] ? `看照片（上次拍：${rel(S.photo[p.id])}）` : '拍第一張照片'}</a>` : ''}
                 <ul class="stats">${acts.map(a => `<li><span>${ACT[a]}</span><span>${rel(last(p.id, a))}</span></li>`).join('')}${nextHTML(p)}<li><span>近期${pa}間隔</span><span>${g.length >= AUTO_MIN_GAPS ? `${median(g).toFixed(1)} 天` : `紀錄滿 ${AUTO_MIN_GAPS + 1} 筆後顯示`}</span></li></ul>
-                ${p.loc === 'succ' ? `
+                ${isWeigh(p) ? `
                 <div class="wtitle"><h4>乾重／濕重</h4><button type="button" class="btn small" data-wedit>${sheet.wedit ? '完成' : '修改'}</button></div>
                 ${sheet.wedit ? wgridHTML(p) : wviewHTML(p)}
                 ${dryAge(p) != null ? `<p class="meta">乾重 ${dryAge(p)} 天前更新${dryStale(p) ? `，超過 ${DRY_STALE} 天了：下次乾了、澆水前秤的重量可以設成新乾重（澆水時會問你）` : ''}</p>` : ''}
