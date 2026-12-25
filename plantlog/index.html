@@ -1699,8 +1699,46 @@
                 };
             return s;
         }
+        // 換盆後第一次澆水：備註寫「12/27–29 第一次澆水」「第一次澆水：1/1」或「預計12/26澆水」，到那天就變黃字提醒（2026/12/26）
+        // 還沒到的時候不提醒；秤重（檢查）不會把日期往後延；澆了就回到平常的規則，備註不用刪
+        const FIRST_RES = [/(\d{1,2})\/(\d{1,2})(?:\s*[–—~～-]\s*(?:\d{1,2}\/)?\d{1,2})?\s*第一次澆水/, /第一次澆水[^\d\n]*(\d{1,2})\/(\d{1,2})/, /預計\s*(\d{1,2})\/(\d{1,2})\s*澆水/];
+        const FIRST_EARLY = 5, // 比備註的日期早這麼多天以內澆的，也算第一次澆水
+            FIRST_KEEP = 21; // 過了這麼多天就不再看這個日期（舊備註不會隔年又跳出來）
+        function firstWater(p) {
+            if (primary(p) !== 'water')
+                return null;
+            const m = FIRST_RES.map(re => re.exec(p.note || '')).find(Boolean);
+            if (!m)
+                return null;
+            // 備註沒寫年份，取離今天最近的那一年
+            const y = new Date().getFullYear();
+            const at = v => new Date(v, +m[1] - 1, +m[2]).getTime();
+            const day = [y - 1, y, y + 1].map(at).sort((a, b) => Math.abs(a - Date.now()) - Math.abs(b - Date.now()))[0];
+            // 去年同一天前後已經澆過，就是舊備註，不要今年又跳出來
+            const old = at(new Date(day).getFullYear() - 1);
+            if (S.logs.some(l => l.pid === p.id && l.act === 'water' && l.ts >= old - FIRST_EARLY * DAY && l.ts <= old + 60 * DAY))
+                return null;
+            const w = last(p.id, 'water');
+            if (w != null && w >= day - FIRST_EARLY * DAY || dayDiff(day, Date.now()) > FIRST_KEEP)
+                return null;
+            return day;
+        }
         function statusBase(p) {
             const ts = last(p.id, primary(p));
+            const first = firstWater(p);
+            if (first != null) {
+                const on = dayDiff(first, Date.now()) >= 0,
+                    fd = new Date(first),
+                    md = `${fd.getMonth() + 1}/${fd.getDate()}`;
+                return {
+                    st: on ? 'due' : 'checked',
+                    word: on ? '該第一次澆水' : `${md} 再澆`,
+                    next: on ? '現在（換盆後第一次）' : `${md} 第一次澆水`,
+                    d: ts == null ? null : daysSince(ts),
+                    due: null,
+                    score: on ? 2 : 0.5
+                };
+            }
             if (ts == null)
                 return {
                     st: 'none',
@@ -3181,7 +3219,8 @@
                     <small>到這個天數會變黃、提醒你去看看，拖太久才變紅。填 0 就不提醒。有開自動調整的話，紀錄不夠時才用這個天數。</small></label>
                   <label class="check"><input type="checkbox" id="fAuto"${p.auto ? ' checked' : ''}><span>依實際紀錄自動調整天數</span></label>
                   <small class="hint">用最近 ${AUTO_MIN_GAPS} 次間隔的中位數當提醒天數，換季時會自己跟著變。</small>
-                  <label>備註<textarea id="fNote" rows="2" maxlength="200">${esc(p.note)}</textarea></label>
+                  <label>備註<textarea id="fNote" rows="2" maxlength="200">${esc(p.note)}</textarea>
+                    <small>剛換盆的寫「1/1 第一次澆水」，到那天會變黃提醒。</small></label>
                   <div class="form-actions">
                     <button type="button" class="btn" data-cancel>取消</button>
                     <button type="button" class="btn primary" data-save>儲存</button>
