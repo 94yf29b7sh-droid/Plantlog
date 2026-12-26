@@ -2318,15 +2318,18 @@
                 return '';
             const nm = x => esc(x.p.name);
             let h = '';
-            if (c.bring.length) {
-                const left = c.bring.filter(x => !moved[x.p.id]).length;
-                const todo = c.bring.filter(x => !moved[x.p.id]).map(nm).join('、');
-                // 收合時只看得到標題、幾盆已搬／未搬，未搬的列出名字才不會漏掉；點開才有打勾的按鈕
-                h += `<details class="cold fold"${coldOpen ? ' open' : ''}><summary><b>${tonight()}最低 ${c.t0}°C，${left ? '傍晚要搬進室內' : '都搬進來了'}</b>
-                  <span class="cnt">${left ? `已搬 ${c.bring.length - left}，<em>未搬 ${left}：${todo}</em>` : `共 ${c.bring.length} 盆`}</span></summary>
-                  <div class="chips">${c.bring.map(x => `<button type="button" class="chip${moved[x.p.id] ? ' on' : ''}" data-move="${x.p.id}">${moved[x.p.id] ? '✓ ' : ''}${nm(x)}<small>${x.r.t}°</small></button>`).join('')}</div>
-                  ${left > 1 ? '<button type="button" class="btn small" data-move-all="in">全部都搬好了</button>' : ''}
-                  <p class="meta">搬好點一下打勾；小字是它低於幾度要搬</p></details>`;
+            // 已經在室內的全部放同一框，不管今晚有沒有低於它的門檻；預報差 1 度才不會換位置、看起來像少了幾盆（2026/12/27）
+            const todo = c.bring.filter(x => !moved[x.p.id]);
+            const inside = [...c.bring.filter(x => moved[x.p.id]), ...c.stay];
+            if (todo.length || inside.length) {
+                // 收合時：都搬好只有一行；還有沒搬的就列出名字才不會漏掉。點開才有打勾的按鈕
+                h += `<details class="cold fold"${coldOpen ? ' open' : ''}><summary><b>${todo.length ? `${tonight()}最低 ${c.t0}°C，傍晚要搬進室內` : `已在室內 ${inside.length} 盆`}</b>
+                  ${todo.length ? `<span class="cnt"><em>未搬 ${todo.length} 盆：${todo.map(nm).join('、')}</em>${inside.length ? `，已在室內 ${inside.length} 盆` : ''}</span>` : ''}</summary>
+                  ${todo.length ? `<div class="chips">${todo.map(x => `<button type="button" class="chip" data-move="${x.p.id}">${nm(x)}<small>${x.r.t}°</small></button>`).join('')}</div>
+                  ${todo.length > 1 ? '<button type="button" class="btn small" data-move-all="in">全部都搬好了</button>' : ''}
+                  <p class="meta">搬好點一下打勾；小字是它低於幾度要搬</p>` : ''}
+                  ${inside.length ? `<div class="chips">${inside.map(x => `<button type="button" class="chip on" data-open="${x.p.id}">✓ ${nm(x)}</button>`).join('')}</div>
+                  <p class="meta">已在室內的，點一下看詳細；自己先搬回室外或按錯了，也在裡面改</p>` : ''}</details>`;
             }
             if (c.back.length)
                 h += `<div class="cold back"><b>今晚 ${c.t0}°C，可以搬回室外了</b>
@@ -2334,13 +2337,12 @@
                   ${c.back.length > 1 ? '<button type="button" class="btn small" data-move-all="out">全部都搬回去了</button>' : ''}
                   <p class="meta">搬回去點一下就會從這裡消失</p></div>`;
             const tips = [];
-            if (c.stay.length)
-                // 規則寫在植物詳細頁的「怕冷」那行，首頁只列名字
-                tips.push(`還在室內：${c.stay.map(nm).join('、')}`);
             if (c.noWater)
                 tips.push('天氣還很冷：室外和多肉先不要澆水，回暖再澆');
-            if (c.t0 < WINDOW_T)
-                tips.push('明天早上窗戶開小一點，室內觀音蓮、竹芋、猴腦怕冷風');
+            // 半夜打開看的是等一下天亮的清晨低溫，寫「今天早上」；其他時間看隔天清晨
+            const dawn = smallHours() ? nightMin(-1) : c.t0;
+            if (dawn != null && dawn < WINDOW_T)
+                tips.push((smallHours() ? '今天' : '明天') + '早上窗戶開小一點，室內觀音蓮、竹芋、猴腦怕冷風');
             return h + (tips.length ? `<ul class="tips">${tips.map(t => `<li>${t}</li>`).join('')}</ul>` : '');
         }
         function toggleMove(pid) {
