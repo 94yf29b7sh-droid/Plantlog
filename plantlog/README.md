@@ -1,21 +1,26 @@
-# 植物照護
+# 植物照護（plantlog）
 
-照顧完按一下，記錄澆水、換水、施肥、整理的時間。iPhone 加到主畫面使用。
+照顧完按一下，記錄澆水、換水、施肥、整理、秤重的時間。iPhone／Android 加到主畫面使用。
 
-## 上線（GitHub Pages）
-1. GitHub 新增 Public repo，例如 `plantlog`
-2. Add file → Upload files，把這個資料夾的檔案全部拖進去 → Commit
-3. Settings → Pages → Source 選 Deploy from a branch，Branch 選 `main`、`/ (root)` → Save
-4. 約 1 分鐘後網址會是 `https://你的帳號.github.io/plantlog/`
+## 網址
+- App：`https://94yf29b7sh-droid.github.io/Plantlog/plantlog/`
+- 照片頁：`https://94yf29b7sh-droid.github.io/Plantlog/plantlog/photos/`
+- repo 最外層的 `index.html` 只會跳轉到 App，不要放程式。
 
-## 加到 iPhone 主畫面
-Safari 打開網址 → 分享 → 加入主畫面。之後都從主畫面圖示開啟（和 Safari 裡的資料是分開的）。
+## 檔案
+- `index.html`：整個 App（畫面、提醒規則、同步）
+- `sw.js`：離線快取。每次改版把第一行的 `plantlog-vN` 加 1，手機回到 App 時會自己載入新版
+- `photos/`：植物照片頁
 
-## 改版
-改完 index.html 重新上傳覆蓋即可，下次打開 App 會抓到新版。
-如果改了圖示或想強制更新快取，把 sw.js 第一行的 `plantlog-v1` 改成 `plantlog-v2`。
+## 資料放在哪
+- **Google 試算表「植物照護記錄」**：植物、紀錄、照片清單。透過 Apps Script 網頁應用程式同步，兩支手機共用
+- **每支手機本機**：試算表的一份副本，加上還沒上傳的修改（離線也能記）
+- 改程式不會動到資料；會改到資料的只有同步和匯入
 
-## 資料
-- 存在手機本機（localStorage，key：`plantlog.v1`）
-- 設定 → 匯出備份，會產生 JSON 檔，可存到「檔案」或 iCloud
-- 之後要接 Google Sheets，只要改 index.html 裡的 `Store` 物件
+## 匯入
+- **匯入植物設定**：只更新名稱、天數、肥料、備註等設定，紀錄完全不動。平常改設定用這個
+- **整份還原備份**：植物和紀錄全部換成備份檔，試算表也一起換掉。只在資料壞掉時用
+
+## 提醒規則
+低溫門檻、多肉澆水規則都在 `index.html` 裡，**用植物名稱判斷**（`COLD_RULES`、`SUCC_RULES`）。
+新植物如果名稱對不到：室外植物不會有低溫提醒、多肉會套用玉露的規則，要把名稱加進規則裡。

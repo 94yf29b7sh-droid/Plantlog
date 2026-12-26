@@ -3228,16 +3228,12 @@
                   ${pid ? '<button type="button" class="btn danger block" data-delplant>刪除這株植物</button>' : ''}
                 </div>
               `);
+            // 記下打開時的欄位，儲存時只寫回有改的（打開期間別人改了同一盆，沒動到的欄位不會被蓋掉）
+            sheet.orig = readForm();
         }
-        function savePlant() {
-            const name = $('#fName').value.trim();
-            if (!name) {
-                toast('請填寫名稱');
-                $('#fName').focus();
-                return;
-            }
-            const data = {
-                name,
+        function readForm() {
+            return {
+                name: $('#fName').value.trim(),
                 loc: $('#fLoc').value,
                 qty: Math.max(1, parseInt($('#fQty').value, 10) || 1),
                 kind: $('#fKind').value,
@@ -3250,17 +3246,37 @@
                 fm: [...document.querySelectorAll('#fMonths button.on')].map(b => b.dataset.month).join('、'),
                 fs: $('#fStart').value || null
             };
+        }
+        function savePlant() {
+            const data = readForm(),
+                name = data.name;
+            if (!name) {
+                toast('請填寫名稱');
+                $('#fName').focus();
+                return;
+            }
             if (data.fr && !data.fm) {
                 toast('施肥月份至少要選一個月，不施肥的話濃度選「不施肥」');
                 return;
             }
             if (sheet.pid) {
+                const cur = plantById(sheet.pid);
+                if (!cur) {
+                    closeSheet();
+                    return toast('這株植物已經被刪除了');
+                }
+                const orig = sheet.orig || {};
+                const changed = Object.keys(data).filter(k => JSON.stringify(data[k]) !== JSON.stringify(orig[k]));
+                if (!changed.length) {
+                    plantSheet(sheet.pid);
+                    return toast('沒有修改');
+                }
+                const plant = { ...cur };
+                for (const k of changed)
+                    plant[k] = data[k];
                 commit({
                     t: 'putPlant',
-                    plant: {
-                        ...plantById(sheet.pid),
-                        ...data
-                    }
+                    plant
                 });
                 render();
                 plantSheet(sheet.pid);
@@ -3319,7 +3335,10 @@
                 <p class="meta">${cfg ? '紀錄已同步到試算表。想多留一份，也可以匯出備份檔。' : '紀錄只存在這台裝置的這個 App 裡。從主畫面刪除 App 會一起清掉，建議每兩週匯出一次，存到「檔案」或 iCloud。'}</p>
                 <p class="meta">上次備份：${S.lastBackup ? fmt(S.lastBackup) : '還沒備份過'}</p>
                 <button type="button" class="btn block" data-export>匯出備份</button>
-                <label class="btn block">匯入備份<input type="file" id="importFile" accept="application/json,.json" hidden></label>
+                <label class="btn block">匯入植物設定（紀錄不會動）<input type="file" id="importPlants" accept="application/json,.json" hidden></label>
+                <p class="meta">只更新植物的名稱、天數、肥料、備註等設定，打勾、秤重、搬進搬出的紀錄都保留；乾重、濕重用這台裝置現在的。備份檔裡沒有的植物不會被刪掉。</p>
+                <label class="btn danger block">整份還原備份<input type="file" id="importFile" accept="application/json,.json" hidden></label>
+                <p class="meta">植物和紀錄全部換成備份檔裡的${cfg ? '，試算表也會一起換掉' : ''}。只有資料壞掉、要回到某個備份時才用。</p>
                 <h4>關於提醒</h4>
                 <p class="meta">天數只是參考，澆水前還是用竹籤確認土壤；多肉用秤重確認。</p>
                 <p class="meta">開啟自動調整的植物，會用最近 ${AUTO_MIN_GAPS} 次間隔的中位數當提醒天數，紀錄不夠時先用你設定的天數。</p>
@@ -3376,6 +3395,61 @@
             a.remove();
             setTimeout(() => URL.revokeObjectURL(url), 2000);
             markBackup();
+        }
+        // 只更新植物設定：備份檔裡的植物逐一寫回，紀錄完全不動
+        const WEIGHT_KEYS = ['dry', 'dryAt', 'wet', 'wetAt']; // App 自己會更新的重量，用這台裝置現在的
+        async function importPlants(file) {
+            let data;
+            try {
+                data = JSON.parse(await file.text());
+                if (!(data && Array.isArray(data.plants) && data.plants.length && data.plants.every(p => p.id && p.name)))
+                    throw new Error('bad');
+            } catch (e) {
+                return toast('這個檔案不是植物照護的備份檔');
+            }
+            const imp = {
+                version: data.version || 1,
+                plants: data.plants,
+                logs: []
+            };
+            migrate(imp);
+            const ops = [],
+                changed = [],
+                added = [];
+            for (const np of imp.plants) {
+                const cur = plantById(np.id);
+                if (!cur) {
+                    ops.push(np);
+                    added.push(np.name);
+                    continue;
+                }
+                const next = { ...cur, ...np };
+                for (const k of WEIGHT_KEYS) {
+                    if (k in cur)
+                        next[k] = cur[k];
+                    else
+                        delete next[k];
+                }
+                if (JSON.stringify(next) !== JSON.stringify(cur)) {
+                    ops.push(next);
+                    changed.push(cur.name === next.name ? next.name : `${cur.name}→${next.name}`);
+                }
+            }
+            if (!ops.length)
+                return toast('植物設定都一樣，沒有要更新的');
+            const list = a => a.length > 12 ? a.slice(0, 12).join('、') + ` 等 ${a.length} 項` : a.join('、');
+            const kept = S.plants.filter(p => !imp.plants.some(x => x.id === p.id)).length;
+            const msg = [changed.length ? `更新 ${changed.length} 項：${list(changed)}` : '', added.length ? `新增 ${added.length} 項：${list(added)}` : '', kept ? `備份檔裡沒有的 ${kept} 項會保留` : '', '打勾和秤重紀錄都不會動。確定嗎？'].filter(Boolean).join('\n\n');
+            if (!confirm(msg))
+                return;
+            for (const plant of ops)
+                commit({
+                    t: 'putPlant',
+                    plant
+                });
+            render();
+            closeSheet();
+            toast(`已更新 ${ops.length} 項植物設定`);
         }
         async function importData(file) {
             try {
@@ -3554,6 +3628,10 @@
                 qwCommit(e.target);
             if (e.target.id === 'importFile' && e.target.files[0])
                 importData(e.target.files[0]);
+            if (e.target.id === 'importPlants' && e.target.files[0])
+                importPlants(e.target.files[0]);
+            if (e.target.id === 'importFile' || e.target.id === 'importPlants')
+                e.target.value = ''; // 取消後再選同一個檔案也能觸發
             if (e.target.id === 'fKind') {
                 // 新增植物時，換種法就換肥料預設值
                 if (!sheet.pid) {
