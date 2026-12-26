@@ -1686,7 +1686,7 @@
         const dayDiff = (a, b) => Math.round((sod(b) - sod(a)) / DAY);
         // 狀態：ok 還不用管（綠）、checked 檢查過還濕、等下次再看（綠）
         //       due 該去戳竹籤了（黃）、late 超過太久沒澆也沒檢查（紅）
-        // 今晚很冷時：室外、多肉該澆水的，先改成「寒流別澆」，不算進該看看
+        // 今晚或今天白天很冷時：室外、多肉該澆水的，先改成「寒流別澆」，不算進該看看
         function status(p) {
             const s = statusBase(p);
             if (cold && cold.noWater && p.loc !== 'in' && primary(p) === 'water' && !moved[p.id] && (s.st === 'due' || s.st === 'late'))
@@ -1694,7 +1694,7 @@
                     ...s,
                     st: 'checked',
                     word: '寒流別澆',
-                    next: '今晚很冷，回暖再澆',
+                    next: '天氣還很冷，回暖再澆',
                     score: -0.5
                 };
             return s;
@@ -2106,6 +2106,7 @@
         const backT = r => r.back != null ? r.back : r.t + BACK_MARGIN;
         const BACK_NIGHTS = 3; // 要連續這麼多晚（今晚起算）都達標才提醒搬回去，避免搬出去兩天又要搬回來
         const NO_WATER = 10; // 今晚低於這個溫度：室外、多肉的澆水提醒先暫停
+        const NO_WATER_DAY = 16; // 今天最高溫不到這個溫度：白天也冷、土乾得慢，一樣暫停（2026/12/27）
         const WINDOW_T = 12; // 今晚低於這個溫度：提醒早上窗戶開小一點
         const WX_KEY = 'plantlog.wx',
             MOVED_KEY = 'plantlog.moved';
@@ -2233,7 +2234,8 @@
                 bring,
                 back,
                 stay,
-                noWater: t0 < NO_WATER // 只看今晚；前一天照正常提醒，乾了就趁變冷前澆（2026/12/24）
+                // 只看今天白天和今晚；前一天白天還暖就照正常提醒，乾了就趁變冷前澆（2026/12/24、12/27）
+                noWater: t0 < NO_WATER || (dayMax(0) != null && dayMax(0) < NO_WATER_DAY)
             };
         }
         // 第 n 天的最高溫（0＝今天）
@@ -2336,7 +2338,7 @@
                 // 規則寫在植物詳細頁的「怕冷」那行，首頁只列名字
                 tips.push(`還在室內：${c.stay.map(nm).join('、')}`);
             if (c.noWater)
-                tips.push('今晚很冷：室外和多肉先不要澆水，回暖再澆');
+                tips.push('天氣還很冷：室外和多肉先不要澆水，回暖再澆');
             if (c.t0 < WINDOW_T)
                 tips.push('明天早上窗戶開小一點，室內觀音蓮、竹芋、猴腦怕冷風');
             return h + (tips.length ? `<ul class="tips">${tips.map(t => `<li>${t}</li>`).join('')}</ul>` : '');
