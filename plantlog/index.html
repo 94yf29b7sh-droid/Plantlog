@@ -657,6 +657,34 @@
         font-size: 14px
     }
 
+    /* 修剪提醒：深底亮黃字，淺色、深色模式都看得清楚 */
+    .banner.prune {
+        border: 0;
+        background: #26301F;
+        color: #FFE14A;
+        margin: 14px 0 0;
+        text-align: left
+    }
+
+    .banner.prune b {
+        display: block;
+        font-size: 18px
+    }
+
+    .banner.prune small {
+        display: block;
+        margin-top: 4px;
+        font-size: 14px
+    }
+
+    .info .task {
+        display: block;
+        margin-top: 2px;
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--soon)
+    }
+
     .wxline {
         margin: 14px 0 0;
         font-size: 16px;
@@ -1723,6 +1751,37 @@
                 return null;
             return day;
         }
+        // 修剪提醒：備註寫「3/6 修剪…」，到那天首頁跳亮黃字，按「整理」後消失（2026/12/28）
+        // 跟澆水提醒分開，不會蓋掉該澆水的黃字、紅字
+        const PRUNE_RE = /(\d{1,2})\/(\d{1,2})\s*(?:前後|左右)?\s*修剪([^\n]*)/;
+        const PRUNE_EARLY = 2, // 提早這麼多天以內按「整理」，也算剪過了
+            PRUNE_KEEP = 21; // 過了這麼多天還沒剪就不再提醒
+        function pruneTask(p) {
+            const m = PRUNE_RE.exec(p.note || '');
+            if (!m)
+                return null;
+            // 備註沒寫年份，取離今天最近的那一年
+            const y = new Date().getFullYear();
+            const at = v => new Date(v, +m[1] - 1, +m[2]).getTime();
+            const day = [y - 1, y, y + 1].map(at).sort((a, b) => Math.abs(a - Date.now()) - Math.abs(b - Date.now()))[0];
+            const past = dayDiff(day, Date.now());
+            if (past > PRUNE_KEEP)
+                return null;
+            // 去年同一天前後剪過，就是舊備註，不要今年又跳出來
+            const old = at(new Date(day).getFullYear() - 1);
+            if (S.logs.some(l => l.pid === p.id && l.act === 'prune' && (l.ts >= day - PRUNE_EARLY * DAY || l.ts >= old - PRUNE_EARLY * DAY && l.ts <= old + 60 * DAY)))
+                return null;
+            return {
+                on: past >= 0,
+                past,
+                md: `${+m[1]}/${+m[2]}`,
+                how: m[3].replace(/^[\s：:，,]+/, '').trim()
+            };
+        }
+        const pruneHTML = () => S.plants.map(p => {
+            const t = pruneTask(p);
+            return t && t.on ? `<button type="button" class="banner prune" data-open="${p.id}"><b>${t.past ? `該修剪了（原訂 ${t.md}）` : '今天要修剪'}：${esc(p.name)}</b><small>${t.how ? esc(t.how) + '。' : ''}剪完點這裡，按「整理」就會消失</small></button>` : '';
+        }).join('');
         function statusBase(p) {
             const ts = last(p.id, primary(p));
             const first = firstWater(p);
@@ -2404,7 +2463,7 @@
             });
 
             const groups = filter === 'fert' ? [] : [filter];
-            let html = filter === 'fert' ? fertHTML() : wxLine() + heatHTML() + coldHTML();
+            let html = filter === 'fert' ? fertHTML() : pruneHTML() + wxLine() + heatHTML() + coldHTML();
             if (filter !== 'fert' && fAlert)
                 html += `<button type="button" class="banner fert" data-filter="fert">${roundLabel(fr)} 施肥日：還有 ${fst.left} 盆，點這裡看</button>`;
             if (filter !== 'fert')
@@ -2461,10 +2520,11 @@
                 meta += `${meta ? '，' : ''}${rel(f)}施肥`;
             if (isWeigh(p) && dryStale(p))
                 meta += `${meta ? '，' : ''}乾重待更新`;
+            const pt = pruneTask(p);
             return `<div class="row s-${st}">
                 <div class="gauge"><i style="height:${Math.round(fill * 100)}%"></i></div>
                 <button type="button" class="info" data-open="${p.id}">
-                  <span class="txt"><span class="name">${esc(p.name)}${p.qty > 1 ? `<span class="qty">×${p.qty}</span>` : ''}</span><span class="meta">${meta}</span></span>
+                  <span class="txt"><span class="name">${esc(p.name)}${p.qty > 1 ? `<span class="qty">×${p.qty}</span>` : ''}</span><span class="meta">${meta}</span>${pt && pt.on ? '<span class="task">該修剪了</span>' : ''}</span>
                   <span class="days"><b class="${typeof big === 'string' && !byWeight ? 'word' : ''}">${big}</b><span${hot ? ' class="hot"' : ''}>${small}</span></span>
                 </button>
                 <div class="btns">
@@ -3106,7 +3166,10 @@
                 </div>
                 ${p.note ? `<p class="note">${esc(p.note)}</p>` : ''}
                 ${S.photo ? `<a class="btn block" href="photos/#/p/${encodeURIComponent(p.id)}">${S.photo[p.id] ? `看照片（上次拍：${rel(S.photo[p.id])}）` : '拍第一張照片'}</a>` : ''}
-                <ul class="stats">${acts.map(a => `<li><span>${ACT[a]}</span><span>${rel(last(p.id, a))}</span></li>`).join('')}${nextHTML(p)}<li><span>近期${pa}間隔</span><span>${g.length >= AUTO_MIN_GAPS ? `${median(g).toFixed(1)} 天` : `紀錄滿 ${AUTO_MIN_GAPS + 1} 筆後顯示`}</span></li></ul>
+                <ul class="stats">${acts.map(a => `<li><span>${ACT[a]}</span><span>${rel(last(p.id, a))}</span></li>`).join('')}${nextHTML(p)}${(() => {
+                    const t = pruneTask(p);
+                    return t ? `<li><span>修剪提醒</span><span>${t.on ? '現在（剪完按「整理」）' : t.md}</span></li>` : '';
+                })()}<li><span>近期${pa}間隔</span><span>${g.length >= AUTO_MIN_GAPS ? `${median(g).toFixed(1)} 天` : `紀錄滿 ${AUTO_MIN_GAPS + 1} 筆後顯示`}</span></li></ul>
                 ${isWeigh(p) ? `
                 <div class="wtitle"><h4>乾重／濕重</h4><button type="button" class="btn small" data-wedit>${sheet.wedit ? '完成' : '修改'}</button></div>
                 ${sheet.wedit ? wgridHTML(p) : wviewHTML(p)}
@@ -3182,7 +3245,7 @@
                   <label class="check"><input type="checkbox" id="fAuto"${p.auto ? ' checked' : ''}><span>依實際紀錄自動調整天數</span></label>
                   <small class="hint">用最近 ${AUTO_MIN_GAPS} 次間隔的中位數當提醒天數，換季時會自己跟著變。</small>
                   <label>備註<textarea id="fNote" rows="2" maxlength="200">${esc(p.note)}</textarea>
-                    <small>剛換盆的寫「1/1 第一次澆水」，到那天會變黃提醒。</small></label>
+                    <small>剛換盆的寫「1/1 第一次澆水」，到那天會變黃提醒。要修剪的寫「3/6 修剪」，到那天首頁會跳亮黃字，剪完按「整理」就消失。</small></label>
                   <div class="form-actions">
                     <button type="button" class="btn" data-cancel>取消</button>
                     <button type="button" class="btn primary" data-save>儲存</button>
@@ -3309,6 +3372,7 @@
                 <p class="meta">多肉濕重：澆水後 6～36 小時內第一次秤重，會自動存成新的濕重（剛澆完還在滴水，秤起來會偏重，所以不算）。濕重格子也可以自己改。</p>
                 <p class="meta">施肥：每月第一個週六是施肥日，前兩天開始在最上面提醒。哪些植物要施、用什麼濃度，看「施肥」分頁。</p>
                 ${S.photo ? '<p class="meta">拍照：每月第一個週六開始，提醒這個月還沒拍照的植物，拍完就消失。</p>' : ''}
+                <p class="meta">修剪：備註寫「3/6 修剪」，到那天首頁最上面會跳亮黃字，按「整理」後消失；${PRUNE_KEEP} 天內沒按也會自己消失。</p>
                 <p class="meta">溫度提醒：每次打開 App 抓台中的天氣預報（下午 3 點後看明天）。夜間低溫低於植物的怕冷溫度，會提醒搬進室內；最高溫 ${HEAT_WARN}°C 以上提醒遮陰，${HEAT_MOVE}°C 以上提醒休眠組搬進室內。天氣資料來自 <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>（CC BY 4.0）。</p>
                 <p class="meta">目前共 ${S.plants.length} 項植物、${S.logs.length} 筆紀錄。</p>
                 <p class="meta">目前網址：${esc(location.origin + location.pathname)}</p>
