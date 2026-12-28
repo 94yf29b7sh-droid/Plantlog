@@ -2102,9 +2102,10 @@
                 re: /嚴龍|雷神|笹之雪|輝山|龍舌蘭/,
                 t: 3
             }];
-        const BACK_MARGIN = 4; // 搬進室內的植物：晚上最低溫回到「自己的門檻＋這麼多度」以上，才提醒搬回室外（規則有寫 back 的照 back）
+        const BACK_MARGIN = 3; // 搬進室內的植物：晚上最低溫回到「自己的門檻＋這麼多度」以上，才提醒搬回室外（規則有寫 back 的照 back）；2026/12/28 從 4 改成 3
         const backT = r => r.back != null ? r.back : r.t + BACK_MARGIN;
         const BACK_NIGHTS = 3; // 要連續這麼多晚（今晚起算）都達標才提醒搬回去，避免搬出去兩天又要搬回來
+        const BACK_HOUR = 9; // 早上這個時間以後才提醒搬回去（清晨最冷，也還沒起床）；2026/12/28
         const NO_WATER = 10; // 今晚低於這個溫度：室外、多肉的澆水提醒先暫停
         const NO_WATER_DAY = 16; // 今天最高溫不到這個溫度：白天也冷、土乾得慢，一樣暫停（2026/12/27）
         const WINDOW_T = 12; // 今晚低於這個溫度：提醒早上窗戶開小一點
@@ -2225,8 +2226,8 @@
                 }
                 return true;
             };
-            // 半夜不提醒搬出去，等天亮再說
-            const back = smallHours() ? [] : ps.filter(x => moved[x.p.id] && warmNights(x));
+            // 早上 BACK_HOUR 點以後才提醒搬出去；能不能搬看接下來幾晚，不看當下溫度
+            const back = new Date().getHours() < BACK_HOUR ? [] : ps.filter(x => moved[x.p.id] && warmNights(x));
             const stay = ps.filter(x => moved[x.p.id] && !bring.includes(x) && !back.includes(x));
             return {
                 t0,
@@ -2363,7 +2364,7 @@
             const r = coldRule(p);
             if (!r)
                 return '';
-            return `<div class="meta">怕冷：今晚低於 ${r.t}°C 要搬進室內；晚上低溫連 ${BACK_NIGHTS} 晚回到 ${backT(r)}°C 以上才提醒搬回室外${moved[p.id] ? '（現在在室內）' : ''}</div>
+            return `<div class="meta">怕冷：今晚低於 ${r.t}°C 要搬進室內；晚上低溫連 ${BACK_NIGHTS} 晚回到 ${backT(r)}°C 以上，早上 ${BACK_HOUR} 點後才提醒搬回室外${moved[p.id] ? '（現在在室內）' : ''}</div>
               <button type="button" class="btn small" data-move-sheet="${p.id}">${moved[p.id] ? '已經搬回室外了' : '已經搬進室內了'}</button>`;
         }
 
