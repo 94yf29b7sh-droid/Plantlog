@@ -876,6 +876,20 @@
         text-overflow: ellipsis
     }
 
+    /* 有兩個按鈕的提示：文字完整顯示（可換行），按鈕放下一行 */
+    .toast.act2 {
+        width: calc(100% - 32px);
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        row-gap: 4px;
+        padding-top: 14px
+    }
+
+    .toast.act2 span {
+        flex: 1 1 100%;
+        white-space: normal
+    }
+
     .toast button {
         flex: none;
         white-space: nowrap;
@@ -3624,6 +3638,7 @@
                     undo();
                     hideToast();
                 };
+            el.classList.toggle('act2', !!extra);
             el.classList.add('show');
             clearTimeout(toastTimer);
             toastTimer = setTimeout(hideToast, extra ? 9000 : undo ? 5000 : 2500);
