@@ -2324,6 +2324,13 @@
                 label: '香葉天竺葵',
                 re: /天竺葵/,
                 tip: '保持通風，土乾透再澆'
+            }, {
+                // 鹿角蕨夏天留在室外遮陰就好；38°C 以上只有比較小、比較嬌的幾株視情況收（moveRe），二叉不用收（2026/12/30）
+                label: '鹿角蕨組',
+                re: /鹿角蕨/,
+                tip: '中午遮陰，離曬燙的牆和鐵欄杆遠一點；水苔更常檢查，早上或傍晚再泡水',
+                moveRe: /珍妮|玉女|猴腦/,
+                move: '陽台遮不到陰或很悶，就暫時收進室內'
             }];
         function heatHTML() {
             const n = afternoon() ? 1 : 0,
@@ -2331,13 +2338,18 @@
             if (t == null || t < HEAT_WARN)
                 return '';
             const outs = S.plants.filter(p => p.loc !== 'in');
+            // 有寫 moveRe 的組，只提醒名稱對到的那幾株要收，並列出名稱
+            const moveText = (g, ps) => {
+                const ms = g.moveRe ? ps.filter(p => g.moveRe.test(p.name)) : ps;
+                return t >= HEAT_MOVE && g.move && ms.length ? `。<b>${g.moveRe ? ms.map(p => esc(p.name)).join('、') + '：' : ''}${g.move}</b>` : '';
+            };
             const lines = HEAT_GROUPS.map(g => ({
                 g,
                 ps: outs.filter(p => g.re.test(p.name))
             })).filter(x => x.ps.length).map(({g, ps}) => {
                 // 分組的列出這組有哪些植物；單一植物（香葉天竺葵）就不用
                 const names = g.label.endsWith('組') ? `（${ps.map(p => esc(p.name)).join('、')}）` : '';
-                return `<li><b>${g.label}</b>${names}：${g.tip}${t >= HEAT_MOVE && g.move ? `。<b>${g.move}</b>` : ''}</li>`;
+                return `<li><b>${g.label}</b>${names}：${g.tip}${moveText(g, ps)}</li>`;
             });
             if (!lines.length)
                 return '';
