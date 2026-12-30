@@ -2590,15 +2590,18 @@
             const p = plantById(pid);
             if (!p)
                 return;
-            const l = addLog(pid, act, ts, memo);
+            const nd = act === 'water' ? driestBefore(p, ts) : null;
+            const l = addLog(pid, act, ts, nd && !nd.ask ? dryMemo(nd) : memo);
+            if (nd && !nd.ask)
+                return autoDry(pid, l, nd, memo);
             refresh();
             const undo = () => {
                 removeLog(l.id);
                 refresh();
             };
             // 多肉按「澆水」時，如果剛秤過（12 小時內），看要不要順便更新乾重
-            const recent = act === 'water' && isWeigh(p) ? weighBefore(p, ts, 12 * 36e5) : null;
-            const ask = recent ? dryAsk(p, recent.g) : null;
+            const recent = nd ? nd : act === 'water' && isWeigh(p) ? weighBefore(p, ts, 12 * 36e5) : null;
+            const ask = nd ? oddText(nd) : recent ? dryAsk(p, recent.g) : null;
             if (ask)
                 return toast(`${p.name} 已澆水。${ask}`, undo, {
                     label: '設成乾重',
@@ -2619,6 +2622,74 @@
                 act: m.act,
                 g: +/([\d.]+)g/.exec(m.memo)[1]
             } : null;
+        }
+        /* 記澆水時，自動把澆水前最輕的重量存成乾重（2026/12/31）
+           只看上次澆水之後、最近 DRY_WITHIN 天內秤的；比現在的乾重輕才更新，不會自動變重（變重走 dryAsk 用問的）。
+           輕太多（少於原乾重的 DRY_ODD 倍）可能是拿錯盆，回傳 ask，改用問的。
+           換盆（整理）之前、或手動設乾重那天之前的重量都不算。g：這次澆水前剛秤、還沒存成紀錄的重量 */
+        const DRY_WITHIN = 3,
+            DRY_ODD = 0.88;
+        function driestBefore(p, ts, g) {
+            if (!isWeigh(p) || p.kind !== 'soil')
+                return null;
+            const mine = S.logs.filter(l => l.pid === p.id);
+            if (mine.some(l => l.act === 'prune' && l.ts > ts))
+                return null;
+            const from = Math.max(ts - DRY_WITHIN * DAY, ...mine.filter(l => (l.act === 'water' || l.act === 'prune') && l.ts <= ts).map(l => l.ts));
+            const ws = mine.filter(l => l.act === 'check' && WEIGH_RE.test(l.memo || '') && l.ts > from && l.ts <= ts).map(l => ({
+                ts: l.ts,
+                g: +WEIGH_RE.exec(l.memo)[1]
+            }));
+            if (g > 0)
+                ws.push({
+                    ts,
+                    g
+                });
+            if (!ws.length)
+                return null;
+            const best = ws.reduce((a, b) => b.g < a.g ? b : a),
+                dry = wnum(p.dry),
+                wet = wnum(p.wet);
+            if (wet != null && best.g >= wet)
+                return null;
+            if (dry != null && (dry - best.g < 0.5 || p.dryAt && isoDay(best.ts) < p.dryAt))
+                return null;
+            return {
+                ...best,
+                old: dry,
+                oldAt: p.dryAt || null,
+                ask: dry != null && best.g < dry * DRY_ODD
+            };
+        }
+        const dryMemo = nd => `新乾重 ${nd.g}g${nd.old != null ? `，原 ${nd.old}g` : ''}`;
+        const oddText = nd => `澆前 ${nd.g}g 比乾重 ${nd.old}g 輕很多，是不是拿錯盆？確定沒錯再設成乾重`;
+        // 存新乾重，並讓人可以反悔：「乾重不改」只還原乾重；「復原」連這次澆水一起取消。原本的數字也寫在紀錄裡，提示消失了還查得到
+        function autoDry(pid, log, nd, memo) {
+            const put = (dry, dryAt) => commit({
+                t: 'putPlant',
+                plant: {
+                    ...plantById(pid),
+                    dry,
+                    dryAt
+                }
+            });
+            put(nd.g, isoDay(nd.ts));
+            refresh();
+            const back = () => {
+                removeLog(log.id);
+                put(nd.old, nd.oldAt);
+            };
+            toast(`${plantById(pid).name} 已澆水，乾重自動改成 ${nd.g}g${nd.old != null ? `（原 ${nd.old}g）` : ''}`, () => {
+                back();
+                refresh();
+            }, {
+                label: '乾重不改',
+                fn: () => {
+                    back();
+                    addLog(pid, 'water', log.ts, memo);
+                    refresh();
+                }
+            });
         }
         // 這個重量要不要拿來當乾重？回傳要問的話，不用問就回傳 null
         function dryAsk(p, g) {
@@ -2671,7 +2742,8 @@
             const d = new Date(weighLog.ts);
             const morning = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 8, 30).getTime();
             const wts = weighLog.ts - morning >= WET_FROM ? morning : weighLog.ts - 6e4;
-            addLog(pid, 'water', wts);
+            const nd = driestBefore(p, wts);
+            const wl = addLog(pid, 'water', wts, nd && !nd.ask ? dryMemo(nd) : undefined);
             const dry = wnum(p.dry);
             const asWet = weighLog.ts - wts >= WET_FROM && (dry == null || g > dry);
             if (asWet)
@@ -2683,6 +2755,8 @@
                         wetAt: ymd()
                     }
                 });
+            if (nd && !nd.ask)
+                return autoDry(pid, wl, nd);
             refresh();
             toast(`${p.name} 記成${wts === morning ? '今天早上' : '剛才'}澆水${asWet ? `，${g}g 存成新濕重` : ''}`);
         }
@@ -2707,7 +2781,11 @@
                 });
             const info = weighInfo(plantById(pid), g),
                 pc = newWet ? '（新濕重）' : info.pct != null && info.pct >= 0 && info.pct <= 100 ? `（含水約 ${info.pct}%）` : '';
-            const l = addLog(pid, act, Date.now(), `${act === 'water' ? '澆前' : '秤重'} ${g}g${pc}`);
+            const nd = act === 'water' ? driestBefore(p, Date.now(), g) : null;
+            const memo = `${act === 'water' ? '澆前' : '秤重'} ${g}g`;
+            const l = addLog(pid, act, Date.now(), nd && !nd.ask ? `${memo}（${dryMemo(nd)}）` : memo + pc);
+            if (nd && !nd.ask)
+                return autoDry(pid, l, nd, memo + pc);
             refresh();
             const undo = () => {
                 removeLog(l.id);
@@ -2719,11 +2797,11 @@
                     label: '記成澆水',
                     fn: () => markWatered(pid, l, g)
                 });
-            const ask = act === 'water' ? dryAsk(plantById(pid), g) : dryW != null && g < dryW ? `${g}g 比乾重還輕，要更新乾重嗎？` : null;
+            const ask = nd ? oddText(nd) : act === 'water' ? dryAsk(plantById(pid), g) : dryW != null && g < dryW ? `${g}g 比乾重還輕，要更新乾重嗎？` : null;
             if (ask)
                 return toast(`${p.name} ${act === 'water' ? '已澆水。' : ''}${ask}`, undo, {
                     label: act === 'water' ? '設成乾重' : '更新乾重',
-                    fn: () => setDry(pid, g)
+                    fn: () => setDry(pid, nd ? nd.g : g)
                 });
             toast(`${p.name} ${act === 'water' ? '已澆水' : '已記錄'}（${l.memo}）`, undo);
         }
