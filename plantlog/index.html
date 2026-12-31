@@ -2183,6 +2183,11 @@
         const backT = r => r.back != null ? r.back : r.t + BACK_MARGIN;
         const BACK_NIGHTS = 3; // 要連續這麼多晚（今晚起算）都達標才提醒搬回去，避免搬出去兩天又要搬回來
         const BACK_HOUR = 9; // 早上這個時間以後才提醒搬回去（清晨最冷，也還沒起床）；2026/12/28
+        // 侏儒爪哇（珍妮、玉女）怕熱：最高溫連兩天 SUMMER_T 以上就收進室內過夏天；6–9 月不提醒搬回，避免收進來隔天又叫你搬出去（2026/12/31）
+        const SUMMER_RE = /珍妮|玉女/,
+            SUMMER_T = 33;
+        const hotSeason = () => { const m = new Date().getMonth() + 1; return m >= 6 && m <= 9; };
+        const summerHold = p => SUMMER_RE.test(p.name) && (hotSeason() || [0, 1, 2].some(n => dayMax(n) >= SUMMER_T));
         const NO_WATER = 10; // 今晚低於這個溫度：室外、多肉的澆水提醒先暫停
         const NO_WATER_DAY = 16; // 今天最高溫不到這個溫度：白天也冷、土乾得慢，一樣暫停（2026/12/27）
         const WINDOW_T = 12; // 今晚低於這個溫度：提醒早上窗戶開小一點
@@ -2304,7 +2309,7 @@
                 return true;
             };
             // 早上 BACK_HOUR 點以後才提醒搬出去；能不能搬看接下來幾晚，不看當下溫度
-            const back = new Date().getHours() < BACK_HOUR ? [] : ps.filter(x => moved[x.p.id] && warmNights(x));
+            const back = new Date().getHours() < BACK_HOUR ? [] : ps.filter(x => moved[x.p.id] && warmNights(x) && !summerHold(x.p));
             const stay = ps.filter(x => moved[x.p.id] && !bring.includes(x) && !back.includes(x));
             return {
                 t0,
@@ -2352,19 +2357,27 @@
                 re: /山烏龜/,
                 tip: '中午前後遮陰，葉子容易曬焦'
             }, {
-                // 鹿角蕨夏天留在室外遮陰就好；38°C 以上只有比較小、比較嬌的幾株視情況收（moveRe），二叉不用收（2026/12/30）
+                // 鹿角蕨夏天留在室外遮陰就好；38°C 以上猴腦視情況收（moveRe），二叉不用收；珍妮、玉女怕熱，33°C 就收，看 SUMMER_T（2026/12/31）
                 label: '鹿角蕨組',
                 re: /鹿角蕨/,
                 tip: '中午遮陰，離曬燙的牆和鐵欄杆遠一點；水苔更常檢查，早上或傍晚再泡水',
-                moveRe: /珍妮|玉女|猴腦/,
+                moveRe: /猴腦/,
                 move: '陽台遮不到陰或很悶，就暫時收進室內'
             }];
         function heatHTML() {
             const n = afternoon() ? 1 : 0,
                 t = dayMax(n);
-            if (t == null || t < HEAT_WARN)
+            if (t == null)
                 return '';
-            const outs = S.plants.filter(p => p.loc !== 'in');
+            // 已經搬進室內的不用再提醒遮陰
+            const outs = S.plants.filter(p => p.loc !== 'in' && !isInside(p));
+            const t2 = dayMax(n + 1);
+            const hot = t >= SUMMER_T && (t2 == null || t2 >= SUMMER_T) ? outs.filter(p => SUMMER_RE.test(p.name)) : [];
+            const hotBox = !hot.length ? '' : `<div class="cold heat"><b>${n ? '明天' : '今天'}最高 ${t}°C，這幾株怕熱，收進室內過夏天</b>
+                  <div class="chips">${hot.map(p => `<button type="button" class="chip" data-move="${p.id}">${esc(p.name)}</button>`).join('')}</div>
+                  <p class="meta">搬好點一下打勾；放通風、曬不到太陽的地方，10 月天氣變涼再提醒搬回去</p></div>`;
+            if (t < HEAT_WARN)
+                return hotBox;
             // 有寫 moveRe 的組，只提醒名稱對到的那幾株要收，並列出名稱
             const moveText = (g, ps) => {
                 const ms = g.moveRe ? ps.filter(p => g.moveRe.test(p.name)) : ps;
@@ -2372,15 +2385,15 @@
             };
             const lines = HEAT_GROUPS.map(g => ({
                 g,
-                ps: outs.filter(p => g.re.test(p.name))
+                ps: outs.filter(p => g.re.test(p.name) && !hot.includes(p))
             })).filter(x => x.ps.length).map(({g, ps}) => {
                 // 分組的列出這組有哪些植物；單一植物（香葉天竺葵）就不用
                 const names = g.label.endsWith('組') ? `（${ps.map(p => esc(p.name)).join('、')}）` : '';
                 return `<li><b>${g.label}</b>${names}：${g.tip}${moveText(g, ps)}</li>`;
             });
             if (!lines.length)
-                return '';
-            return `<div class="cold heat"><b>${n ? '明天' : '今天'}最高 ${t}°C，請注意</b><ul>${lines.join('')}</ul></div>`;
+                return hotBox;
+            return hotBox + `<div class="cold heat"><b>${n ? '明天' : '今天'}最高 ${t}°C，請注意</b><ul>${lines.join('')}</ul></div>`;
         }
         // 首頁一行：今天最高、今晚最低；接下來 3 晚有更冷、而且會讓植物要搬的，再多提醒一行
         function wxLine() {
@@ -2462,7 +2475,7 @@
             const r = coldRule(p);
             if (!r)
                 return '';
-            return `<div class="meta">怕冷：今晚低於 ${r.t}°C 要搬進室內；晚上低溫連 ${BACK_NIGHTS} 晚回到 ${backT(r)}°C 以上，早上 ${BACK_HOUR} 點後才提醒搬回室外${moved[p.id] ? '（現在在室內）' : ''}</div>
+            return `<div class="meta">怕冷：今晚低於 ${r.t}°C 要搬進室內；晚上低溫連 ${BACK_NIGHTS} 晚回到 ${backT(r)}°C 以上，早上 ${BACK_HOUR} 點後才提醒搬回室外${moved[p.id] ? '（現在在室內）' : ''}${SUMMER_RE.test(p.name) ? `<br>怕熱：最高溫連兩天 ${SUMMER_T}°C 以上要收進室內，6–9 月不提醒搬回` : ''}</div>
               <button type="button" class="btn small" data-move-sheet="${p.id}">${moved[p.id] ? '已經搬回室外了' : '已經搬進室內了'}</button>`;
         }
 
@@ -3490,7 +3503,7 @@
                 <p class="meta">施肥：每月第一個週六是施肥日，前兩天開始在最上面提醒。哪些植物要施、用什麼濃度，看「施肥」分頁。</p>
                 ${S.photo ? '<p class="meta">拍照：每月第一個週六開始，提醒這個月還沒拍照的植物，拍完就消失。</p>' : ''}
                 <p class="meta">修剪：備註寫「3/6 修剪」，到那天首頁最上面會跳亮黃字，按「整理」後消失；${PRUNE_KEEP} 天內沒按也會自己消失。</p>
-                <p class="meta">溫度提醒：每次打開 App 抓台中的天氣預報（下午 3 點後看明天）。夜間低溫低於植物的怕冷溫度，會提醒搬進室內；最高溫 ${HEAT_WARN}°C 以上提醒遮陰，${HEAT_MOVE}°C 以上提醒休眠組搬進室內。天氣資料來自 <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>（CC BY 4.0）。</p>
+                <p class="meta">溫度提醒：每次打開 App 抓台中的天氣預報（下午 3 點後看明天）。夜間低溫低於植物的怕冷溫度，會提醒搬進室內；最高溫 ${HEAT_WARN}°C 以上提醒遮陰，${HEAT_MOVE}°C 以上提醒休眠組搬進室內；珍妮、玉女 ${SUMMER_T}°C 就提醒收進室內。天氣資料來自 <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>（CC BY 4.0）。</p>
                 <p class="meta">目前共 ${S.plants.length} 項植物、${S.logs.length} 筆紀錄。</p>
                 <p class="meta">目前網址：${esc(location.origin + location.pathname)}</p>
               `);
