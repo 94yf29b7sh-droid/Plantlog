@@ -1812,6 +1812,20 @@
                     score: on ? 2 : 0.5
                 };
             }
+            // 冬天不提醒澆水的多肉（規則有 hold）：沒澆過、沒秤重也一樣不催（2027/1/2）
+            if (isWeigh(p) && p.kind === 'soil' && succRule(p).hold) {
+                const sw = succStatus(p) || {};
+                return {
+                    st: 'checked',
+                    word: '冬天先不澆',
+                    next: `3 月再開始；${HOLD_TIP}`,
+                    fill: sw.fill,
+                    pct: sw.pct,
+                    d: ts == null ? null : daysSince(ts),
+                    due: null,
+                    score: 0.4
+                };
+            }
             if (ts == null)
                 return {
                     st: 'none',
@@ -2173,7 +2187,7 @@
                 kind: 'water',
                 t: 8
             }, {
-                re: /麒麟花|黃金葛|綠葉龜背芋|鹿角蕨|花肉肉|花月夜|天竺葵|緋牡丹|牡丹玉|仙人掌|鸞鳳|銀冠|烏羽|翠冠|玉露|櫻水晶|十二之卷/,
+                re: /麒麟花|黃金葛|綠葉龜背芋|鹿角蕨|花肉肉|花月夜|天竺葵|緋牡丹|牡丹玉|龜甲牡丹|岩牡丹|仙人掌|鸞鳳|銀冠|烏羽|翠冠|玉露|櫻水晶|十二之卷/,
                 t: 5
             }, {
                 re: /嚴龍|雷神|笹之雪|輝山|龍舌蘭/,
@@ -2346,7 +2360,7 @@
             }, {
                 // 緋牡丹錦已經在斑葉組，這裡不重複列（2026/12/31）
                 label: '仙人掌組',
-                re: /牡丹玉|鸞鳳|銀冠|烏羽|翠冠/,
+                re: /牡丹玉|龜甲牡丹|岩牡丹|鸞鳳|銀冠|烏羽|翠冠/,
                 tip: '中午前後遮陰，盆身也不要曬到；乾透再澆，等傍晚澆'
             }, {
                 label: '香葉天竺葵',
@@ -2853,8 +2867,8 @@
             const r = succRule(p);
             out.textContent = pct < 0 ? '比乾重輕' : pct > 100 ? '比濕重重' : `含水 ${pct}%`;
             if (pct <= r.pct) {
-                out.textContent += r.wait ? '，已乾' : '，可以澆了';
-                out.classList.toggle('hot', !r.wait);
+                out.textContent += r.wait || r.hold ? '，已乾' : '，可以澆了';
+                out.classList.toggle('hot', !r.wait && !r.hold);
             }
         }
         // 「澆了」按鈕：按下的瞬間先記住，輸入框失去焦點記錄時就記成澆水
@@ -2945,6 +2959,7 @@
         // 新買的龍舌蘭如果名稱裡沒有下面這些字，要把名稱加進第一行。
         // summer：夏季（SUMMER_MONTHS）休眠或半休眠時改用的規則，沒寫就整年一樣
         // winter：冬季（WINTER_MONTHS）改用的規則，沒寫就跟平常一樣
+        // hold：這段時間完全不提醒澆水，也不提醒秤重，只顯示 HOLD_TIP（目前只有龜甲牡丹的冬季）
         const SUMMER_MONTHS = [6, 7, 8, 9];
         const WINTER_MONTHS = [12, 1, 2];
         const SUCC_RULES = [{
@@ -2963,8 +2978,29 @@
                     wait: 3
                 }
             }, {
-                // 仙人掌（緋牡丹錦、角疣鸞鳳玉、銀冠玉／烏羽玉、紫牡丹玉、綠牡丹玉）：乾透才澆；冬季 12–2 月乾透後再等 4 天
-                re: /緋牡丹|牡丹玉|鸞鳳|銀冠|烏羽|翠冠|仙人掌/,
+                // 龜甲牡丹（岩牡丹屬）：大主根會儲水，比銀冠玉更怕濕。冬季 12–2 月不提醒澆水（hold），其他月份跟仙人掌一樣（2027/1/2）
+                re: /龜甲牡丹|岩牡丹/,
+                kind: '龜甲牡丹',
+                pct: 3,
+                wait: 0,
+                winter: {
+                    pct: 3,
+                    wait: 0,
+                    hold: true
+                }
+            }, {
+                // 銀冠玉／烏羽玉：大蘿蔔根會儲水，冬季 12–2 月乾透後再等 14 天，大約一個月澆一次（2027/1/2，原本跟仙人掌一樣等 4 天）
+                re: /銀冠|烏羽|翠冠/,
+                kind: '銀冠玉',
+                pct: 3,
+                wait: 0,
+                winter: {
+                    pct: 3,
+                    wait: 14
+                }
+            }, {
+                // 仙人掌（緋牡丹錦、角疣鸞鳳玉、紫牡丹玉、白毛牡丹玉）：乾透才澆；冬季 12–2 月乾透後再等 4 天
+                re: /緋牡丹|牡丹玉|鸞鳳|仙人掌/,
                 kind: '仙人掌',
                 pct: 3,
                 wait: 0,
@@ -3024,7 +3060,8 @@
         }
         // 還沒乾的時候，最近一次秤重超過這麼多天，就提醒再秤一次（舊的數字不準）
         const WEIGH_STALE = 3;
-        const ruleText2 = r => `含水 ${r.pct}% 以下${r.wait ? `再等 ${r.wait} 天` : ''}就提醒澆水`;
+        const HOLD_TIP = '本體明顯縮小或變皺，才挑暖和的日子澆一次';
+        const ruleText2 = r => r.hold ? `不提醒澆水，${HOLD_TIP}` : `含水 ${r.pct}% 以下${r.wait ? `再等 ${r.wait} 天` : ''}就提醒澆水`;
         // 詳細頁顯示：現在用哪一條，有分季節的話也寫出另一季
         function ruleLine(p) {
             const r = baseRule(p);
@@ -3049,6 +3086,8 @@
             const r = succRule(p);
             if (pct > r.pct)
                 return '';
+            if (r.hold)
+                return `已到 ${r.pct}% 以下，冬天先不澆。${HOLD_TIP}。`;
             return r.wait ? `已到 ${r.pct}% 以下。${r.kind}乾了要再等 ${r.wait} 天，App 會從第一次秤到這裡的那天開始算。` : `已到 ${r.pct}% 以下，可以澆水了。`;
         }
         // 澆水後的每一次秤重（舊到新）
